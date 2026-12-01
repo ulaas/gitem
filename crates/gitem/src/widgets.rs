@@ -483,7 +483,7 @@ pub fn load_more_row(ui: &mut Ui, step: usize, left: Option<usize>, busy: bool) 
 
 pub fn section(ui: &mut Ui, title: &str, p: &Palette) {
     ui.add_space(6.0);
-    ui.label(RichText::new(title.to_uppercase()).size(11.0).color(p.dim).strong());
+    ui.label(RichText::new(title).font(crate::theme::semibold(ui.ctx(), 12.0)).color(p.dim));
     ui.add_space(2.0);
 }
 
@@ -783,10 +783,41 @@ pub fn commit_card(ui: &mut Ui, sha: &str, author: &str, email: &str, time: i64,
     ui.label(RichText::new(gitem_core::util::prefix(sha, 10)).monospace().color(p.dim));
 }
 
+/// The picture for an empty view, from what its title says: something to pick, something
+/// that can't be shown, a search, or simply nothing there.
+fn empty_glyph(title: &str) -> &'static str {
+    use egui_phosphor::regular as icon;
+    let t = title.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
+    if has(&["select", "pick", "choose"]) {
+        icon::CURSOR_CLICK
+    } else if has(&["can't", "binary", "conflict"]) {
+        icon::FILE_X
+    } else if has(&["find", "found", "results"]) {
+        icon::MAGNIFYING_GLASS
+    } else if has(&["clean", "no differences", "no text changes"]) {
+        icon::CHECK_CIRCLE
+    } else if has(&["hosting", "hosts", "asked"]) {
+        icon::CLOUD
+    } else if has(&["commit", "history", "rebase"]) {
+        icon::GIT_COMMIT
+    } else {
+        icon::TRAY
+    }
+}
+
 pub fn empty_state(ui: &mut Ui, title: &str, hint: &str, p: &Palette) {
-    ui.add_space(40.0);
+    // The picture needs room: in a short pane the words alone say it.
+    let roomy = ui.available_height() >= 190.0 && ui.available_width() >= 220.0;
+    ui.add_space(if roomy { (ui.available_height() * 0.16).clamp(28.0, 110.0) } else { 28.0 });
     ui.vertical_centered(|ui| {
-        ui.label(RichText::new(title).size(15.0).color(p.dim));
+        if roomy {
+            let (rect, _) = ui.allocate_exact_size(vec2(52.0, 52.0), Sense::hover());
+            ui.painter().rect(rect, 14.0, p.panel2, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, empty_glyph(title), prop(24.0), p.faint);
+            ui.add_space(10.0);
+        }
+        ui.label(RichText::new(title).font(crate::theme::semibold(ui.ctx(), 15.0)).color(p.dim));
         ui.add_space(4.0);
         ui.label(RichText::new(hint).color(p.faint));
     });
@@ -894,6 +925,66 @@ pub fn web_link(ui: &mut Ui, text: impl Into<egui::WidgetText>, url: &str) {
     } else {
         ui.label(text).on_hover_text("This isn't a web link, so gitem won't open it.");
     }
+}
+
+/// A path as someone would write it: forward slashes, and without the long-path prefix
+/// Windows puts on what it has resolved.
+pub fn shown_path(path: &str) -> String {
+    let p = path.replace('\\', "/");
+    match p.strip_prefix("//?/") {
+        Some(rest) if !rest.starts_with("UNC/") => rest.to_string(),
+        _ => p,
+    }
+}
+
+/// The arrow of a drop-down list: the same caret the menu buttons end in.
+pub fn combo_caret(ui: &Ui, rect: Rect, visuals: &egui::style::WidgetVisuals, _open: bool) {
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, egui_phosphor::regular::CARET_DOWN, prop(12.0), visuals.fg_stroke.color.gamma_multiply(0.8));
+}
+
+/// The parts of a shortcut that each get a key of their own. One that names a range or
+/// has a `+` for a key stays whole.
+fn key_parts(keys: &str) -> Vec<&str> {
+    let parts: Vec<&str> = keys.split('+').collect();
+    if keys.contains(' ') || parts.iter().any(|k| k.is_empty()) { vec![keys] } else { parts }
+}
+
+/// A shortcut drawn as keys, one for each it's made of. Read out as the shortcut's own text.
+pub fn key_caps(ui: &mut Ui, keys: &str, p: &Palette) -> Response {
+    let font = prop(11.0);
+    let parts: Vec<_> = key_parts(keys).into_iter().map(|k| ui.painter().layout_no_wrap(k.to_string(), font.clone(), p.dim)).collect();
+    let widths: Vec<f32> = parts.iter().map(|g| (g.size().x + 10.0).max(20.0)).collect();
+    let total = widths.iter().sum::<f32>() + 3.0 * (parts.len().saturating_sub(1)) as f32;
+    let (rect, resp) = ui.allocate_exact_size(vec2(total, 20.0), Sense::hover());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, keys));
+    let mut x = rect.left();
+    for (g, w) in parts.into_iter().zip(widths) {
+        let r = Rect::from_min_size(pos2(x, rect.top()), vec2(w, 19.0));
+        // A lip under each key, so it reads as something to press.
+        ui.painter().rect_filled(r.translate(vec2(0.0, 1.0)), 5.0, p.button_border);
+        ui.painter().rect(r, 5.0, p.button, Stroke::new(1.0, p.button_border), egui::StrokeKind::Inside);
+        ui.painter().galley(pos2(r.center().x - g.size().x / 2.0, r.center().y - g.size().y / 2.0), g, p.dim);
+        x = r.right() + 3.0;
+    }
+    resp
+}
+
+/// A big button: a glyph in a tinted square, a name, and a line on what it's for.
+pub fn action_tile(ui: &mut Ui, w: f32, glyph: &str, label: &str, sub: &str, p: &Palette) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 50.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(sub);
+    let hovered = resp.hovered();
+    ui.painter().rect(rect, 8.0, if hovered { p.button_hover } else { p.button }, Stroke::new(1.0, if hovered { p.accent.gamma_multiply(0.6) } else { p.button_border }), egui::StrokeKind::Inside);
+    let square = Rect::from_center_size(pos2(rect.left() + 25.0, rect.center().y), vec2(32.0, 32.0));
+    ui.painter().rect_filled(square, 7.0, p.accent.gamma_multiply(if hovered { 0.24 } else { 0.15 }));
+    ui.painter().text(square.center(), Align2::CENTER_CENTER, glyph, prop(16.0), p.accent);
+    let x = square.right() + 10.0;
+    let tw = rect.right() - x - 8.0;
+    paint_text(ui, Rect::from_min_size(pos2(x, rect.top() + 8.0), vec2(tw, 17.0)), label, prop(13.0), p.text);
+    paint_text(ui, Rect::from_min_size(pos2(x, rect.top() + 26.0), vec2(tw, 15.0)), sub, prop(11.0), p.dim);
+    focus_ring(ui, &resp, p);
+    resp
 }
 
 #[cfg(test)]

@@ -803,7 +803,8 @@ fn more_list(ui: &mut Ui, places: &RailPlaces, is_focused: &dyn Fn(&RailItem) ->
     let mut entry = |ui: &mut Ui, item: &'static RailItem, tint: Color32| {
         let name = crate::i18n::t(item.name);
         ui.horizontal(|ui| {
-            let r = ui.add(egui::Button::new((RichText::new(item.glyph).color(tint), RichText::new(name))).selected(is_focused(item)).frame_when_inactive(false).min_size(vec2(150.0, 0.0)));
+            // The space left over goes after the name, so the icons and names line up in columns.
+            let r = ui.add(egui::Button::new((RichText::new(item.glyph).size(15.0).color(tint), RichText::new(name), egui::Atom::grow())).gap(8.0).selected(is_focused(item)).frame_when_inactive(false).min_size(vec2(164.0, 0.0)));
             r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, name));
             let r = r.on_hover_text(item.tip);
             r.context_menu(|ui| {
@@ -815,7 +816,7 @@ fn more_list(ui: &mut Ui, places: &RailPlaces, is_focused: &dyn Fn(&RailItem) ->
                 event = Some(click_event(item, true));
                 ui.close();
             }
-            let b = ui.add(egui::Button::new(RichText::new(icon::PUSH_PIN).color(p.dim)).frame_when_inactive(false));
+            let b = ui.add(egui::Button::new(RichText::new(icon::PUSH_PIN).color(p.faint)).frame_when_inactive(false));
             b.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, format!("{pin}: {name}")));
             if b.on_hover_text(pin).clicked() {
                 event = Some(RailEvent::Place(item.name, true));

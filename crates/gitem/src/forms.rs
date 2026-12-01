@@ -238,7 +238,7 @@ impl FormDialog {
                 Field::Choice { key, label, options, value } => {
                     ui.label(RichText::new(label.as_str()).color(p.dim));
                     let cur = options.get(*value).cloned().unwrap_or_default();
-                    egui::ComboBox::from_id_salt(*key).selected_text(cur).width(ui.available_width() - 8.0).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt(*key).icon(crate::widgets::combo_caret).selected_text(cur).width(ui.available_width() - 8.0).show_ui(ui, |ui| {
                         for (i, o) in options.iter().enumerate() {
                             ui.selectable_value(value, i, o);
                         }

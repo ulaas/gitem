@@ -545,8 +545,11 @@ impl ChangesView {
             Section::Staged => "Staged",
             Section::Unstaged => "Unstaged",
         };
-        ui.label(RichText::new(format!("{title} ({shown})").to_uppercase()).size(11.0).color(p.dim).strong());
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| match section {
+        let heading = RichText::new(format!("{title} ({shown})")).font(crate::theme::semibold(ui.ctx(), 12.0)).color(p.dim);
+        // The buttons take what they need first, and the title what's left: in a narrow
+        // column it ends in an ellipsis rather than running under them.
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+          match section {
             Section::Conflicts => {}
             Section::Staged => {
                 if shown > 0 {
@@ -592,6 +595,8 @@ impl ChangesView {
                     }).response.on_hover_text("More for these files");
                 }
             }
+          }
+          ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| ui.add(egui::Label::new(heading).truncate()));
         });
     }
 
@@ -722,7 +727,6 @@ impl ChangesView {
         ui.add_space(4.0);
         let branch = st.op_branch.as_ref().map(|b| format!("{b} (rebasing)")).or_else(|| st.branch.clone()).unwrap_or_else(|| "detached HEAD".into());
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("Commit to {branch}")).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let busy = self.ai.busy();
                 ui.menu_button(format!("AI {}", icon::CARET_DOWN), |ui| {
@@ -746,6 +750,8 @@ impl ChangesView {
                 if crate::widgets::small_button(ui, "Compose…").on_hover_text("Split the changes into several commits").clicked() {
                     cx.open(Tab::Composer(Box::default()));
                 }
+                // Last, in what the buttons leave: a long branch name ends in an ellipsis.
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| ui.add(egui::Label::new(RichText::new(format!("Commit to {branch}")).strong()).truncate()));
             });
         });
         let mut box_focused = false;
@@ -803,13 +809,6 @@ impl ChangesView {
                     }
                 }
             });
-            ui.checkbox(&mut self.signoff, "Sign-off");
-            ui.checkbox(&mut self.sign, "GPG/SSH sign");
-            ui.checkbox(&mut self.no_verify, "Skip hooks");
-            ui.menu_button("Author \u{E136}", |ui| {
-                ui.label("Override author (Name <email>)");
-                ui.add(crate::widgets::input(&mut self.author));
-            });
             ui.menu_button("Co-authors \u{E136}", |ui| {
                 ui.set_max_height(280.0);
                 self.people.poll();
@@ -836,6 +835,22 @@ impl ChangesView {
                     }
                 });
             });
+            // The ones set once and left alone share a menu, which says how many are on: a row
+            // each in a narrow column pushed the commit button off the bottom.
+            let on: Vec<&str> = [(self.signoff, "Sign-off"), (self.sign, "GPG/SSH sign"), (self.no_verify, "Skip hooks"), (!self.author.trim().is_empty(), "Author")].into_iter().filter(|(on, _)| *on).map(|(_, name)| name).collect();
+            let label = if on.is_empty() { format!("Options {}", icon::CARET_DOWN) } else { format!("Options ({}) {}", on.len(), icon::CARET_DOWN) };
+            let text = if on.is_empty() { RichText::new(label) } else { RichText::new(label).color(ui.visuals().hyperlink_color) };
+            let stay = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+            let menu = egui::containers::menu::MenuButton::new(text).config(stay).ui(ui, |ui| {
+                ui.set_min_width(220.0);
+                ui.checkbox(&mut self.signoff, "Sign-off").on_hover_text("Adds a Signed-off-by line with your name");
+                ui.checkbox(&mut self.sign, "GPG/SSH sign").on_hover_text("Signs the commit with the key git is set up with");
+                ui.checkbox(&mut self.no_verify, "Skip hooks").on_hover_text("Commits without running the pre-commit and commit-msg hooks");
+                ui.separator();
+                ui.label(RichText::new("Author, if not you (Name <email>)").small().color(p.dim));
+                ui.add(crate::widgets::input(&mut self.author).desired_width(f32::INFINITY));
+            });
+            menu.0.on_hover_text(if on.is_empty() { "Sign-off, signing, hooks and author".to_string() } else { format!("On: {}", on.join(", ")) });
             ui.label(RichText::new(format!("{len}/72")).small().color(if len > 72 { p.warn } else { p.faint })).on_hover_text("Characters in the first line. Git tools show about 72.");
         });
         if let Some(offer) = self.ai_offer.clone() {
@@ -896,7 +911,10 @@ impl ChangesView {
             } else {
                 "There's nothing to commit."
             };
-            if ui.add_enabled(can, b).on_disabled_hover_text(why).clicked() || shortcut {
+            // A little taller and wider than the buttons round it, as the one this column is for.
+            // Not the column's whole width: beside the graph it would run under the toasts, which
+            // take the clicks meant for it.
+            if ui.add_enabled(can, b.min_size(vec2(150.0, crate::theme::CONTROL_HEIGHT + 2.0))).on_disabled_hover_text(why).clicked() || shortcut {
                 self.commit(cx, staged_n == 0 && !self.amend && st.op != RepoOp::Merge);
             }
             if committing {

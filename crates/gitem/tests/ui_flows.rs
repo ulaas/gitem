@@ -4751,8 +4751,8 @@ fn a_long_changes_list_keeps_its_filter_and_section_buttons() {
     settle(&mut h);
     h.state_mut().repos[0].open_tab(Tab::changes());
     pump_for_any(&mut h, "many/file0.txt");
-    pump_for_any(&mut h, "STAGED (1)");
-    pump_for_any(&mut h, "UNSTAGED (300)");
+    pump_for_any(&mut h, "Staged (1)");
+    pump_for_any(&mut h, "Unstaged (300)");
     assert!(h.query_by_label("many/file299.txt").is_none(), "a row off screen isn't drawn");
     // The filter box is the first text field in the Changes tab, and stays on screen.
     let filter = h.query_all_by_role(egui::accesskit::Role::TextInput).position(|n| n.rect().left() > 200.0).expect("the filter box");
@@ -4762,7 +4762,7 @@ fn a_long_changes_list_keeps_its_filter_and_section_buttons() {
     h.step();
     h.step();
     pump_for_any(&mut h, "many/file299.txt");
-    pump_for_any(&mut h, "UNSTAGED (1)");
+    pump_for_any(&mut h, "Unstaged (1)");
     assert!(h.query_by_label("many/file0.txt").is_none());
     click(&mut h, "Stage all");
     wait_for(&mut h, "everything to be staged", || !f.git(&["status", "--porcelain"]).contains("??"));
@@ -6266,6 +6266,8 @@ fn turning_on_signoff_reaches_an_open_changes_tab() {
     let mut h = harness(&f);
     settle(&mut h);
     open_tab_now(&mut h, Tab::changes());
+    // It's in the commit box's Options menu, which stays open while its boxes are ticked.
+    click(&mut h, &format!("Options {}", gitem::chrome::icon::CARET_DOWN));
     pump_for_label(&mut h, "Sign-off");
     assert_eq!(h.get_by_label("Sign-off").accesskit_node().toggled(), Some(egui::accesskit::Toggled::False));
     let ctx = h.ctx.clone();
@@ -6273,6 +6275,8 @@ fn turning_on_signoff_reaches_an_open_changes_tab() {
     h.step();
     h.step();
     assert_eq!(h.get_by_label("Sign-off").accesskit_node().toggled(), Some(egui::accesskit::Toggled::True));
+    // The button says one is on, so it shows without opening the menu.
+    assert!(h.query_by_label(&format!("Options (1) {}", gitem::chrome::icon::CARET_DOWN)).is_some());
 
     // Unticking it for one commit isn't undone by nothing having changed.
     click(&mut h, "Sign-off");

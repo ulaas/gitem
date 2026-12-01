@@ -404,7 +404,7 @@ pub fn dock_style(style: &egui::Style, p: &Palette) -> egui_dock::Style {
     s.tab.tab_body.stroke = Stroke::new(1.0, p.border);
     s.tab.tab_body.bg_fill = p.panel;
     s.tab.tab_body.corner_radius = CornerRadius { nw: 0, ne: 0, sw: radius::CARD, se: radius::CARD };
-    s.buttons.close_tab_color = p.faint;
+    s.buttons.close_tab_color = mix(p.faint, header, 0.4);
     s.buttons.close_tab_active_color = p.text;
     s.buttons.close_tab_bg_fill = p.hover;
     s.buttons.add_tab_color = p.faint;

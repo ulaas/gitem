@@ -101,7 +101,10 @@ impl StashHunksView {
         egui::ScrollArea::vertical().id_salt("stash-hunks").auto_shrink([false, false]).show(ui, |ui| {
             for f in &files {
                 let path = f.display_path().to_string();
-                ui.label(RichText::new(&path).strong());
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(crate::chrome::icon::FILE_TEXT).size(15.0).color(p.accent));
+                    ui.add(egui::Label::new(RichText::new(&path).font(crate::theme::semibold(ui.ctx(), 13.0)).color(p.text)).truncate());
+                });
                 if let Some(why) = hunkstash::why_not(f, &staged) {
                     ui.label(RichText::new(why).small().color(p.dim));
                     ui.add_space(6.0);
@@ -110,7 +113,7 @@ impl StashHunksView {
                 for (i, h) in f.hunks.iter().enumerate() {
                     self.hunk_row(ui, &path, i, h, &p);
                 }
-                ui.add_space(6.0);
+                ui.add_space(12.0);
             }
         });
     }
@@ -125,7 +128,7 @@ impl StashHunksView {
                 v.push(i);
             }
         }
-        egui::Frame::new().fill(p.panel2).inner_margin(egui::Margin::symmetric(8, 4)).corner_radius(3.0).show(ui, |ui| {
+        egui::Frame::new().fill(p.panel2).stroke(egui::Stroke::new(1.0, p.border)).inner_margin(egui::Margin::symmetric(10, 6)).corner_radius(crate::theme::radius::ROW).show(ui, |ui| {
             ui.set_width(ui.available_width());
             for l in h.lines.iter().take(LINES_SHOWN) {
                 let (sign, color) = match l.kind {
@@ -140,6 +143,6 @@ impl StashHunksView {
                 ui.label(RichText::new(format!("And {} more lines.", grouped(h.lines.len() - LINES_SHOWN))).small().color(p.dim));
             }
         });
-        ui.add_space(2.0);
+        ui.add_space(4.0);
     }
 }

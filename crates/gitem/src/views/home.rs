@@ -241,7 +241,7 @@ impl HomeView {
                     let hovered = *click && resp.hovered();
                     ui.painter().rect(rect, 8.0, if hovered { p.hover } else { p.panel2 }, Stroke::new(1.0, if hovered { p.accent.gamma_multiply(0.6) } else { p.border }), StrokeKind::Inside);
                     let inner = rect.shrink2(vec2(14.0, 11.0));
-                    paint_text(ui, Rect::from_min_size(inner.min, vec2(inner.width() - 20.0, 14.0)), &label.to_uppercase(), prop(10.5), p.dim);
+                    paint_text(ui, Rect::from_min_size(inner.min, vec2(inner.width() - 20.0, 14.0)), label, prop(11.5), p.dim);
                     ui.painter().text(pos2(inner.right(), inner.top() + 6.0), Align2::RIGHT_CENTER, *glyph, prop(14.0), p.faint);
                     paint_text(ui, Rect::from_min_size(inner.min + vec2(0.0, 16.0), vec2(inner.width(), 24.0)), value, prop(18.0), p.text);
                     paint_text(ui, Rect::from_min_size(inner.min + vec2(0.0, 40.0), vec2(inner.width(), 14.0)), sub, prop(11.5), *sub_color);
@@ -307,9 +307,9 @@ impl HomeView {
             ui.add_space(2.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                key_cap(ui, "Ctrl+P", &p);
+                key_caps(ui, "Ctrl+P", &p);
                 ui.label(RichText::new("runs any command by name.").size(11.5).color(p.dim));
-                key_cap(ui, "F1", &p);
+                key_caps(ui, "F1", &p);
                 ui.label(RichText::new("lists the keys.").size(11.5).color(p.dim));
             });
         });
@@ -857,33 +857,6 @@ fn card(ui: &mut Ui, p: &Palette, glyph: &str, title: &str, extra: impl FnOnce(&
         ui.add_space(2.0);
         body(ui);
     });
-}
-
-/// A big button: a glyph in a tinted square, a name, and a line on what it's for.
-fn action_tile(ui: &mut Ui, w: f32, glyph: &str, label: &str, sub: &str, p: &Palette) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, 50.0), Sense::click());
-    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, label));
-    let resp = resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(sub);
-    let hovered = resp.hovered();
-    ui.painter().rect(rect, 8.0, if hovered { p.button_hover } else { p.button }, Stroke::new(1.0, if hovered { p.accent.gamma_multiply(0.6) } else { p.button_border }), StrokeKind::Inside);
-    let square = Rect::from_center_size(pos2(rect.left() + 25.0, rect.center().y), vec2(32.0, 32.0));
-    ui.painter().rect_filled(square, 7.0, p.accent.gamma_multiply(if hovered { 0.24 } else { 0.15 }));
-    ui.painter().text(square.center(), Align2::CENTER_CENTER, glyph, prop(16.0), p.accent);
-    let x = square.right() + 10.0;
-    let tw = rect.right() - x - 8.0;
-    paint_text(ui, Rect::from_min_size(pos2(x, rect.top() + 8.0), vec2(tw, 17.0)), label, prop(13.0), p.text);
-    paint_text(ui, Rect::from_min_size(pos2(x, rect.top() + 26.0), vec2(tw, 15.0)), sub, prop(11.0), p.dim);
-    focus_ring(ui, &resp, p);
-    resp
-}
-
-/// A key name drawn like a key.
-fn key_cap(ui: &mut Ui, keys: &str, p: &Palette) {
-    let g = ui.painter().layout_no_wrap(keys.to_string(), mono(10.5), p.text);
-    let (r, resp) = ui.allocate_exact_size(g.size() + vec2(10.0, 4.0), Sense::hover());
-    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, keys));
-    ui.painter().rect(r, 4.0, p.button, Stroke::new(1.0, p.button_border), StrokeKind::Inside);
-    ui.painter().galley(r.min + vec2(5.0, 2.0), g, p.text);
 }
 
 fn quiet_note(ui: &mut Ui, text: &str, p: &Palette) {

@@ -203,6 +203,14 @@ impl CredentialsView {
             let items: Vec<&(String, String)> = entries.iter().filter(|(t, _)| t.starts_with(prefix)).collect();
             section(ui, &format!("{title} ({})", items.len()), &p);
             ui.label(RichText::new(hint).small().color(p.faint));
+            if items.is_empty() {
+                ui.add_space(8.0);
+                continue;
+            }
+            // Each kind in a card of its own, so where one list ends and the next begins is plain.
+            ui.add_space(2.0);
+            egui::Frame::new().fill(p.panel2).stroke(egui::Stroke::new(1.0, p.border)).corner_radius(crate::theme::radius::CARD).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+            ui.set_width((ui.available_width()).min(760.0));
             for (target, user) in items {
                 ui.horizontal(|ui| {
                     let name = target.strip_prefix(prefix).unwrap_or(target);
@@ -240,6 +248,8 @@ impl CredentialsView {
                     }
                 });
             }
+            });
+            ui.add_space(10.0);
         }
         reload |= self.delete_dialog(ui.ctx(), cx);
         if reload {

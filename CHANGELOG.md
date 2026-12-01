@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+Changed:
+
+- The start page, with no repository open, is one column: the name, a tile each for Clone, Open folder, Initialize and Scan with a line on what it does, the path box, and the repositories opened before as rows with the folder's name ahead of its path. It scrolls in a short window.
+- The commit box is tidier. Sign-off, GPG/SSH sign, Skip hooks and the author are in one Options menu, which says how many are on and stays open while they're ticked.
+- In a narrow Changes column, a section's title and "Commit to" end in an ellipsis in place of running under the buttons beside them.
+- Section titles are written as words, not capitals: "Staged (2)", "API tokens (5)", and the figures at the top of Home.
+- An empty view has a small picture over its words where there's room for one.
+- Keyboard shortcuts are drawn as keys, in the F1 list, on Home and on the start page.
+- A pull request's title is larger than what's under it, and its checks are rows in a card, each with a mark for how it went as well as the word.
+- Credentials shows each kind of secret in a card of its own, and Stash Hunks gives each file a heading and each hunk an outline.
+- Drop-down lists end in the same caret as menu buttons. The names in the More list line up. A tab's close button is quieter until the pointer is on it.
+- The graph's minimap marks the part in view with a soft lens, and the merge view's sideways scroll bar is no brighter than the buttons.
+- Toasts are rounded cards, each with a mark for whether something finished or needs a look.
+
+Fixed:
+
+- Paths in the start page's list and the Scan dialog no longer show Windows' `\\?\` prefix.
+- Settings, Workflow: Check now sits at the right of its row, as every other control does.
+
 ## 0.8.8 (2026-11-22)
 
 Added:

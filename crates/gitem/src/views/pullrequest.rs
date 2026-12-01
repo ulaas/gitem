@@ -104,10 +104,12 @@ impl PullRequestView {
             self.details.spawn(ui.ctx(), move || -> Result<PrDetails, String> { resolve_client(&g, &r)?.pr_details(n).map_err(|e| e.to_string()) });
         }
         ui.horizontal(|ui| {
-            web_link(ui, format!("#{}", self.pr.number), &self.pr.url);
-            ui.add(egui::Label::new(RichText::new(&self.pr.title).strong()).truncate());
+            // The title leads the page, a size up from everything under it.
+            web_link(ui, RichText::new(format!("#{}", self.pr.number)).size(16.0).color(ui.visuals().hyperlink_color), &self.pr.url);
+            ui.add(egui::Label::new(RichText::new(&self.pr.title).font(crate::theme::semibold(ui.ctx(), 16.0)).color(p.text)).truncate());
         });
         ui.label(RichText::new(format!("{} · {} → {}", self.pr.author, self.pr.head, self.pr.base)).small().color(p.dim));
+        ui.add_space(4.0);
         let (files, checks, talk) = self.details.get().map_or((0, 0, 0), |d| (d.files.len(), d.checks.len(), d.comments.len()));
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.page, Page::Overview, "Overview");
@@ -301,25 +303,32 @@ impl PullRequestView {
         }
         ui.label(RichText::new("A check's name opens its log, which stays on the host.").small().color(p.faint));
         egui::ScrollArea::vertical().id_salt("pr-checks").auto_shrink([false, false]).show(ui, |ui| {
-            for c in &d.checks {
-                ui.horizontal(|ui| {
-                    let (word, colour) = match c.state {
-                        CheckState::Passed => ("Passed", p.good),
-                        CheckState::Failed => ("Failed", p.danger),
-                        CheckState::Running => ("Running", p.warn),
-                        CheckState::Other => ("Other", p.dim),
-                    };
-                    chip(ui, word, colour);
-                    if c.url.is_empty() {
-                        ui.label(&c.name);
-                    } else {
-                        web_link(ui, &c.name, &c.url);
-                    }
-                    if !c.detail.is_empty() {
-                        ui.add(egui::Label::new(RichText::new(&c.detail).small().color(p.dim)).truncate());
-                    }
-                });
-            }
+            // One card, a row for each check: a mark and a word for how it went, so the colour
+            // is never the only thing saying so.
+            egui::Frame::new().fill(p.panel2).stroke(egui::Stroke::new(1.0, p.border)).corner_radius(crate::theme::radius::CARD).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+                ui.set_width(ui.available_width().min(760.0));
+                for c in &d.checks {
+                    ui.horizontal(|ui| {
+                        ui.set_min_height(crate::theme::CONTROL_HEIGHT);
+                        let (word, colour, glyph) = match c.state {
+                            CheckState::Passed => ("Passed", p.good, crate::chrome::icon::CHECK_CIRCLE),
+                            CheckState::Failed => ("Failed", p.danger, crate::chrome::icon::X_CIRCLE),
+                            CheckState::Running => ("Running", p.warn, crate::chrome::icon::CLOCK),
+                            CheckState::Other => ("Other", p.dim, crate::chrome::icon::MINUS_CIRCLE),
+                        };
+                        ui.label(RichText::new(glyph).size(16.0).color(colour));
+                        chip(ui, word, colour);
+                        if c.url.is_empty() {
+                            ui.label(&c.name);
+                        } else {
+                            web_link(ui, &c.name, &c.url);
+                        }
+                        if !c.detail.is_empty() {
+                            ui.add(egui::Label::new(RichText::new(&c.detail).small().color(p.dim)).truncate());
+                        }
+                    });
+                }
+            });
         });
     }
 

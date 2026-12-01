@@ -669,10 +669,12 @@ impl MergeView {
                 // only the bar: it must be drawn all the time to be found at all.
                 let s = &mut ui.spacing_mut().scroll;
                 s.floating = false;
-                s.bar_width = 10.0;
+                s.bar_width = 8.0;
                 s.bar_inner_margin = 2.0;
-                s.dormant_background_opacity = 0.5;
-                s.dormant_handle_opacity = 0.8;
+                // A solid bar is drawn at full strength, so in the text's colour it was the
+                // brightest thing in the view. A button's fill is there at rest and no louder
+                // than the rest, and lights up under the pointer as buttons do.
+                s.foreground_color = false;
                 let w = ui.available_width();
                 let out = egui::ScrollArea::horizontal().id_salt("merge-x-bar").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible).horizontal_scroll_offset(self.text_x).show(ui, |ui| {
                     ui.allocate_exact_size(vec2(w + max_x, 0.0), Sense::hover());

@@ -921,12 +921,20 @@ fn scene_set(out: &Out, theme: ThemeChoice) {
     }
 }
 
-/// Draws each scene in Dark and in Light.
+/// Draws each scene in Dark and in Light, or in the themes SCREENS_THEMES names.
 #[test]
 #[ignore = "writes pictures for someone to look at: set SCREENS_OUT"]
 fn draw_screens() {
     let dir = PathBuf::from(std::env::var("SCREENS_OUT").expect("SCREENS_OUT"));
     std::fs::create_dir_all(&dir).unwrap();
+    // Other themes, by name: SCREENS_THEMES=Paper,Forest draws those in place of the two.
+    if let Ok(names) = std::env::var("SCREENS_THEMES") {
+        for name in names.split(',') {
+            let theme = ThemeChoice::ALL.into_iter().find(|t| t.name() == name).expect("SCREENS_THEMES names themes");
+            scene_set(&Out { dir: dir.clone(), theme: Box::leak(name.to_lowercase().into_boxed_str()) }, theme);
+        }
+        return;
+    }
     scene_set(&Out { dir: dir.clone(), theme: "dark" }, ThemeChoice::Dark);
     scene_set(&Out { dir, theme: "light" }, ThemeChoice::Light);
 }

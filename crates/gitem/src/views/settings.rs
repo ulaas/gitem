@@ -515,7 +515,7 @@ impl SettingsView {
         group(ui, "External editor", p, |g| {
             g.row("Editor program", "Where \"Open in external editor\" opens files.", |ui| {
                 let selected = if current.is_empty() { REVEAL } else { editors::matching(&current, &found).map_or(CUSTOM, |e| e.name) };
-                egui::ComboBox::from_id_salt("external-editor").selected_text(selected).width(260.0).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("external-editor").icon(crate::widgets::combo_caret).selected_text(selected).width(260.0).show_ui(ui, |ui| {
                     if ui.selectable_label(current.is_empty(), REVEAL).clicked() {
                         s.default_external_editor.clear();
                     }
@@ -658,7 +658,8 @@ impl SettingsView {
                 field(ui, &mut s.update_url, "https://…/releases/latest", 320.0);
             });
             g.row(&format!("gitem {}", env!("CARGO_PKG_VERSION")), "Asks now, whatever the switch says, and says what it found here.", |ui| {
-                ui.vertical(|ui| {
+                // At the row's right end, under one another, as every other control here is.
+                ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
                     crate::update_view::offer(ui, cx.update, p, cx.out, false);
                     crate::update_view::check(ui, cx.update, p, cx.out, "Check now");
                 });
@@ -740,7 +741,7 @@ impl SettingsView {
                         if crate::chrome::icon_button(ui, icon::TRASH, "Remove server", "", false, p).clicked() {
                             remove = Some(i);
                         }
-                        egui::ComboBox::from_id_salt(("kind", i)).selected_text(h.kind.label()).width(130.0).show_ui(ui, |ui| {
+                        egui::ComboBox::from_id_salt(("kind", i)).icon(crate::widgets::combo_caret).selected_text(h.kind.label()).width(130.0).show_ui(ui, |ui| {
                             for k in ForgeKind::ALL {
                                 ui.selectable_value(&mut h.kind, k, k.label());
                             }
@@ -860,7 +861,7 @@ impl SettingsView {
         let has = cred::ai_key(provider.key_name()).is_some();
         group(ui, "Provider", p, |g| {
             g.row("Service", "", |ui| {
-                egui::ComboBox::from_id_salt("ai-provider").selected_text(s.ai.provider.label()).width(260.0).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("ai-provider").icon(crate::widgets::combo_caret).selected_text(s.ai.provider.label()).width(260.0).show_ui(ui, |ui| {
                     for a in AiProvider::ALL {
                         ui.selectable_value(&mut s.ai.provider, a, a.label());
                     }

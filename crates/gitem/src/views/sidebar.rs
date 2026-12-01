@@ -368,7 +368,7 @@ impl Sidebar {
             ui.label(RichText::new("Compare with").size(12.5).color(p.dim));
             let shown = self.compare.as_ref().map_or("Nothing", |c| c.0.as_str()).to_string();
             let mut pick = None;
-            let combo = egui::ComboBox::from_id_salt("sb-compare").selected_text(shown).width((ui.available_width() - 8.0).max(80.0)).height(400.0).show_ui(ui, |ui| {
+            let combo = egui::ComboBox::from_id_salt("sb-compare").icon(crate::widgets::combo_caret).selected_text(shown).width((ui.available_width() - 8.0).max(80.0)).height(400.0).show_ui(ui, |ui| {
                 if ui.selectable_label(self.compare.is_none(), "Nothing").clicked() {
                     pick = Some(None);
                 }

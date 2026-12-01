@@ -1104,7 +1104,7 @@ impl GraphView {
     #[allow(clippy::too_many_arguments)]
     fn minimap(&mut self, ui: &mut Ui, map: Rect, visible: &[usize], g: &Graph, content_h: f32, scroll_y: f32, area_h: f32, cx: &Cx) {
         let p = cx.pal;
-        ui.painter().rect_filled(map, 0.0, p.panel2);
+        ui.painter().rect_filled(map, 3.0, p.panel2);
         if visible.is_empty() {
             return;
         }
@@ -1147,7 +1147,11 @@ impl GraphView {
         if content_h > 0.0 {
             let y0 = map.top() + (scroll_y / content_h).clamp(0.0, 1.0) * map.height();
             let h = (area_h / content_h).clamp(0.02, 1.0) * map.height();
-            ui.painter().rect_stroke(Rect::from_min_size(pos2(map.left(), y0), vec2(map.width(), h)), 0.0, Stroke::new(1.0, p.dim), egui::StrokeKind::Inside);
+            // A soft lens over the part in view, as a scroll bar's handle would be: a hard
+            // outline round the whole strip, when everything fits, read as a broken border.
+            let lit = ui.rect_contains_pointer(map);
+            let lens = Rect::from_min_size(pos2(map.left(), y0), vec2(map.width(), h.min(map.bottom() - y0)));
+            ui.painter().rect(lens, 3.0, p.text.gamma_multiply(if lit { 0.16 } else { 0.09 }), Stroke::new(1.0, p.text.gamma_multiply(if lit { 0.4 } else { 0.22 })), egui::StrokeKind::Inside);
         }
         let resp = ui.interact(map, ui.id().with("minimap"), Sense::click_and_drag());
         if (resp.clicked() || resp.dragged())
