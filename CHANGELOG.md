@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.10 (2026-12-03)
+
+Fixed:
+
+- When the graphics driver is updated or reset while gitem is open, gitem starts again and reopens its folders, with a note saying why. Before, it closed saying it had hit a bug. A commit message being written comes back as before; unsaved text in an editor tab doesn't.
+
 ## 0.8.9 (2026-12-01)
 
 Changed:
