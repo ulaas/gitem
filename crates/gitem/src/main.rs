@@ -197,7 +197,10 @@ fn run_app(args: &[String]) -> i32 {
     }
     // Only an ordinary launch, and only when asked for. A screenshot has to draw for itself.
     let single_window = !is_shot && tabs.is_empty() && gitem_core::settings::Settings::load().single_window;
-    if single_window {
+    // The copy this one takes over from lost its graphics device and is on its way out: it's not
+    // one to hand a launch to.
+    let restarted = !is_shot && gitem::crash::restarted_for_graphics();
+    if single_window && !restarted {
         let mut handing: Vec<String> = paths.iter().map(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()).to_string_lossy().into_owned()).collect();
         handing.extend(link_text.iter().cloned());
         if gitem_core::instance::hand_off(&gitem_core::settings::config_dir(), &handing) {
@@ -234,6 +237,9 @@ fn run_app(args: &[String]) -> i32 {
             if single_window {
                 a.listen_for_launches(&cc.egui_ctx);
             }
+            if restarted {
+                a.apply_action(&cc.egui_ctx, gitem::action::Action::Toast(gitem::action::ToastKind::Note, "The graphics driver restarted, so gitem reopened.".to_string()));
+            }
             a.shot = shot.map(|path| app::Shot { path, at: Instant::now(), sent: false, script: Vec::new() });
             Ok(Box::new(a))
         }),
@@ -249,6 +255,11 @@ fn run_app(args: &[String]) -> i32 {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("gitem: {e}");
+            // A driver that's being replaced can take a moment to be there again.
+            if restarted {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                gitem::crash::restart_for_graphics();
+            }
             1
         }
     }

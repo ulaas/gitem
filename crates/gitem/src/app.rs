@@ -4363,6 +4363,8 @@ impl eframe::App for GitemApp {
             let _ = frame;
             crate::notify::window_is_up();
         }
+        crate::crash::watch_graphics(frame);
+        crate::crash::restart_if_graphics_lost(|| self.save_settings());
         self.frame(ui);
     }
 

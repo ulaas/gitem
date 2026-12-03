@@ -3,6 +3,8 @@
 use std::backtrace::Backtrace;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 use gitem_core::runner::{CommandLog, LogEntry};
 use gitem_core::{settings, util};
@@ -41,17 +43,110 @@ fn tell_the_user(thread: &str, report: Option<&Path>) {
 #[cfg(not(windows))]
 fn tell_the_user(_thread: &str, _report: Option<&Path>) {}
 
-/// Writes a report on any panic, then lets the default hook print its message too.
+/// Given to the copy that's started when the graphics device is lost: how many such starts in a
+/// row this is. Read once, in `install_hook`, and not passed on to anything this copy starts.
+pub const GRAPHICS_RESTART_VAR: &str = "GITEM_GRAPHICS_RESTART";
+/// A driver that keeps failing mustn't mean a window that keeps reopening.
+const GRAPHICS_RESTARTS: u32 = 3;
+/// A copy that lasted this long was working, so losing the device again is a new event.
+const SETTLED: Duration = Duration::from_secs(60);
+
+static GRAPHICS_LOST: AtomicBool = AtomicBool::new(false);
+static GRAPHICS_ATTEMPT: AtomicU32 = AtomicU32::new(0);
+static STARTED: OnceLock<Instant> = OnceLock::new();
+
+/// Whether this copy was started because the one before it lost its graphics device.
+pub fn restarted_for_graphics() -> bool {
+    GRAPHICS_ATTEMPT.load(Ordering::Relaxed) > 0
+}
+
+/// Asks the renderer to say when its device is taken away: a driver update or reset, or the
+/// graphics card going. Nothing can be drawn after that, and eframe has no way back, so the
+/// answer is a new copy of the app. Once, on the first frame.
+pub fn watch_graphics(frame: &eframe::Frame) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    let Some(state) = frame.wgpu_render_state() else { return };
+    ONCE.call_once(|| {
+        state.device.set_device_lost_callback(|reason, _| {
+            // `Destroyed` is the device being let go of on the way out.
+            if matches!(reason, eframe::wgpu::DeviceLostReason::Unknown) {
+                GRAPHICS_LOST.store(true, Ordering::Relaxed);
+            }
+        });
+    });
+}
+
+/// Whether a panic on the UI thread is the renderer finding its device gone, not a bug of ours.
+/// The device says so itself, and these are what egui-wgpu and wgpu say when they hit it first.
+fn is_graphics_loss(device_lost: bool, panic: &str) -> bool {
+    device_lost || panic.contains("Failed to create staging buffer") || panic.to_ascii_lowercase().contains("device is lost")
+}
+
+/// Which start in a row the next one would be, or none when it's time to give up.
+fn next_attempt(this_one: u32, alive: Duration) -> Option<u32> {
+    let next = if alive < SETTLED { this_one + 1 } else { 1 };
+    (next <= GRAPHICS_RESTARTS).then_some(next)
+}
+
+/// What the new copy is given: the folders this one was, unless it was started for something
+/// that shouldn't happen twice, such as a link.
+fn restart_args(args: &[String]) -> &[String] {
+    if args.iter().any(|a| a.starts_with("--") || a.starts_with("gitem://")) { &[] } else { args }
+}
+
+/// Starts a new copy to take over from this one, whose graphics device is gone. False when
+/// it wasn't started, and this one is on its own.
+pub fn restart_for_graphics() -> bool {
+    let alive = STARTED.get().map_or(SETTLED, Instant::elapsed);
+    let Some(attempt) = next_attempt(GRAPHICS_ATTEMPT.load(Ordering::Relaxed), alive) else { return false };
+    let Some(exe) = crate::app::running_program() else { return false };
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    std::process::Command::new(exe).args(restart_args(&args)).env(GRAPHICS_RESTART_VAR, attempt.to_string()).spawn().is_ok()
+}
+
+/// For each frame: when the device has gone without a panic, there's still time to save
+/// first. Ends this copy once a new one has been started.
+pub fn restart_if_graphics_lost(save: impl FnOnce()) {
+    if !GRAPHICS_LOST.swap(false, Ordering::Relaxed) {
+        return;
+    }
+    save();
+    if restart_for_graphics() {
+        std::process::exit(0);
+    }
+}
+
+/// Writes a report on any panic, then lets the default hook print its message too. A panic
+/// that's the graphics device going away starts the app again instead of saying it hit a bug.
 pub fn install_hook() {
+    let _ = STARTED.set(Instant::now());
+    if let Some(n) = std::env::var_os(GRAPHICS_RESTART_VAR) {
+        GRAPHICS_ATTEMPT.store(n.to_str().and_then(|n| n.parse().ok()).unwrap_or(1), Ordering::Relaxed);
+        // Or git, and a copy an update starts, would be given it too.
+        // SAFETY: first thing in `main`, before any other thread exists.
+        unsafe { std::env::remove_var(GRAPHICS_RESTART_VAR) };
+    }
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
+        let panic = info.to_string();
+        let graphics = thread == "main" && is_graphics_loss(GRAPHICS_LOST.load(Ordering::Relaxed), &panic);
         // Not `lock`: the panicking thread may be the one holding it.
         let commands: Vec<LogEntry> = GIT_LOG.get().and_then(|l| l.try_lock().ok()).map(|l| l.iter().rev().take(LAST_COMMANDS).rev().cloned().collect()).unwrap_or_default();
-        let text = report(&thread, &info.to_string(), &Backtrace::force_capture().to_string(), &commands);
+        let mut text = report(&thread, &panic, &Backtrace::force_capture().to_string(), &commands);
+        if graphics {
+            text.push_str("\nThe graphics device was lost (a driver update or reset), so gitem started again.\n");
+        }
         // A failure here has nowhere to go, and must not cause a second panic.
         let saved = write_report(&settings::config_dir(), util::now_ts(), &text).ok();
         default_hook(info);
+        if graphics && restart_for_graphics() {
+            // Kept, but not a bug to offer at the next start.
+            if let Some(report) = &saved {
+                mark_seen(report);
+            }
+            std::process::exit(1);
+        }
         tell_the_user(&thread, saved.as_deref());
     }));
 }
@@ -124,6 +219,32 @@ mod tests {
         }
         assert!(text.find("git status") < text.find("git push"), "oldest first");
         assert!(!text.contains("SHOULD NOT APPEAR"), "a command's output can hold file contents");
+    }
+
+    #[test]
+    fn a_lost_graphics_device_is_told_from_a_bug() {
+        // What 0.8.9 died of when a driver was updated under it.
+        assert!(is_graphics_loss(false, "panicked at egui-wgpu-0.36.2\\src\\renderer.rs:984:17:\nFailed to create staging buffer for index data. Index count: 137964."));
+        assert!(is_graphics_loss(false, "wgpu error: Validation Error\n  Parent device is lost"));
+        assert!(is_graphics_loss(true, "anything, once the device has said so"));
+        assert!(!is_graphics_loss(false, "index out of bounds: the len is 3 but the index is 7"));
+    }
+
+    #[test]
+    fn restarts_for_graphics_give_up_when_they_dont_help() {
+        let (at_once, later) = (Duration::from_secs(2), SETTLED + Duration::from_secs(1));
+        assert_eq!(next_attempt(0, later), Some(1), "an ordinary copy starts one");
+        assert_eq!(next_attempt(1, at_once), Some(2));
+        assert_eq!(next_attempt(GRAPHICS_RESTARTS, at_once), None, "the driver isn't coming back");
+        assert_eq!(next_attempt(GRAPHICS_RESTARTS, later), Some(1), "it worked for a while, so this is a new loss");
+    }
+
+    #[test]
+    fn a_restart_reopens_folders_but_repeats_nothing_else() {
+        let s = |v: &[&str]| v.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        assert_eq!(restart_args(&s(&["C:/repo", "D:/other"])), s(&["C:/repo", "D:/other"]));
+        assert!(restart_args(&s(&["gitem://open?repo=C:/repo"])).is_empty());
+        assert!(restart_args(&s(&["C:/repo", "--tab", "log"])).is_empty());
     }
 
     #[test]
