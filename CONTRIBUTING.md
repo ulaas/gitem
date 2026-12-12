@@ -6,7 +6,10 @@
 cargo run -p gitem -- path/to/a/repository
 cargo test --workspace
 cargo clippy --workspace --all-targets
+cargo xtask install
 ```
+
+`cargo xtask install` builds a release binary and puts it in `~/.local/bin`, replacing the one there even while it runs. The jobs are in `crates/xtask`.
 
 Tests make their own scratch git config, settings, secrets and home folder, so they don't touch yours. A new test binary has to start with `gitem_testenv::isolate!();`, and a test checks that it does. A test that changes the global git config goes in `crates/gitem-core/tests/global_config_writes.rs`.
 

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/gitem-core", "crates/gitem-text", "crates/gitem"]
+members = ["crates/gitem-core", "crates/gitem-text", "crates/gitem", "crates/xtask"]
 
 [workspace.package]
 version = "0.8.10"
