@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0 (2026-12-13)
+
+- Put the commit details under the view with **Settings → Details under the view**. The panel runs across the bottom, with the commit on the left and its changed files beside it, and stays on screen in a narrow window.
+
 ## 0.9.0 (2026-12-13)
 
 ### Git LFS
