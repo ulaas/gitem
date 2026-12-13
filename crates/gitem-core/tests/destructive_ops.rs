@@ -1032,3 +1032,77 @@ fn lfs_prune_keeps_what_the_checkout_needs() {
     f.run(ops::lfs_prune());
     assert_eq!(f.read("art.psd"), "pretend image\n");
 }
+
+#[test]
+fn lfs_attribute_warning_includes_nested_untracked_files() {
+    let f = Fx::new();
+    f.write(".gitattributes", "*.psd filter=lfs\n");
+    f.write("assets/.gitattributes", "plain.psd -filter\n");
+    f.write("assets/plain.psd", "plain");
+    f.write("assets/art one.psd", "untracked");
+    let info = f.repo.lfs_changes(&f.repo.status().unwrap()).unwrap();
+    assert_eq!(info.paths, ["assets/art one.psd".to_owned()].into());
+    assert!(info.warning.is_some());
+}
+
+#[test]
+fn lfs_missing_cached_and_checked_out_are_distinct() {
+    let f = Fx::new();
+    if !has_lfs(&f) { return; }
+    f.run(ops::lfs_install());
+    f.run(ops::lfs_track("*.psd"));
+    f.write("art one.psd", "asset\n");
+    let info = f.repo.lfs_changes(&f.repo.status().unwrap()).unwrap();
+    assert!(info.paths.contains("art one.psd"));
+    assert_eq!(info.warning, None);
+    f.write("sub/art one.psd", "second asset\n");
+    f.commit("other.psd", "original\n", "assets");
+    let raw = format!("{}\n", f.q(&["show", "HEAD:art one.psd"]));
+    let p = gitem_core::lfs::pointer(raw.as_bytes()).unwrap();
+    let inspect = || f.repo.lfs_objects().unwrap().into_iter().find(|o| o.path == "art one.psd").unwrap();
+    assert!(inspect().checkout);
+    let remote = path_str(&f.beside("remote.git"));
+    f.q(&["init", "--bare", &remote]);
+    f.q(&["remote", "add", "origin", &remote]);
+    f.q(&["lfs", "push", "origin", "main"]);
+    f.q(&["push", "-u", "origin", "main"]);
+    f.write("art one.psd", &raw);
+    f.write("other.psd", "local edits\n");
+    let before = inspect();
+    assert_eq!(before.oid, p.oid);
+    assert!(!before.checkout);
+    if before.downloaded.is_some() {
+        assert_eq!(before.downloaded, Some(true));
+        let cache = f.root.join(".git/lfs/objects").join(&p.oid[..2]).join(&p.oid[2..4]).join(&p.oid);
+        std::fs::remove_file(cache).unwrap();
+        assert_eq!(inspect().downloaded, Some(false));
+        f.run(ops::lfs_fetch());
+        assert_eq!(inspect().downloaded, Some(true));
+        assert_eq!(f.read("art one.psd"), raw);
+    }
+    let nested = format!("{}\n", f.q(&["show", "HEAD:sub/art one.psd"]));
+    f.write("sub/art one.psd", &nested);
+    f.run(ops::lfs_restore("art one.psd", false).unwrap());
+    assert_eq!(f.read("sub/art one.psd"), nested);
+    assert_eq!(f.read("art one.psd"), "asset\n");
+    f.write("art one.psd", &raw);
+    f.run(ops::lfs_restore("art one.psd", true).unwrap());
+    assert_eq!(f.read("sub/art one.psd"), nested);
+    assert_eq!(f.read("art one.psd"), "asset\n");
+    f.run(ops::lfs_checkout());
+    assert_eq!(f.read("sub/art one.psd"), "second asset\n");
+    assert_eq!(f.read("other.psd"), "local edits\n");
+    f.write("art one.psd", &raw);
+    f.run(ops::lfs_pull());
+    assert_eq!(f.read("art one.psd"), "asset\n");
+    assert_eq!(f.read("other.psd"), "local edits\n");
+}
+
+#[test]
+fn lfs_single_file_actions_refuse_patterns_and_options() {
+    for bad in ["", "-foo", "*.psd", "file[12]", "a,b", "!exclude", "/file", "a/../b", " ? "] {
+        assert!(ops::lfs_restore(bad, false).is_none());
+        assert!(ops::lfs_restore(bad, true).is_none());
+    }
+    assert!(ops::lfs_track("--everything").bad_arg.is_some());
+}

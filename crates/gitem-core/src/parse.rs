@@ -358,9 +358,14 @@ pub fn parse_status(out: &str) -> RepoStatus {
     st
 }
 
-/// Parse `git blame --line-porcelain`.
+/// Parse both blame porcelain formats. Compact porcelain emits author data once
+/// per commit, even when a later group of lines returns to an earlier commit.
+/// Borrow SHA keys from the input and reuse rows for metadata, never line text.
 pub fn parse_blame(out: &str) -> Vec<BlameLine> {
-    let mut v = Vec::new();
+    let mut v: Vec<BlameLine> = Vec::new();
+    let mut previous = std::collections::HashMap::<&str, usize>::new();
+    let mut sha = "";
+    let mut has_author = false;
     let mut cur = BlameLine::default();
     let mut expecting_header = true;
     for line in out.split('\n') {
@@ -369,18 +374,33 @@ pub fn parse_blame(out: &str) -> Vec<BlameLine> {
                 continue;
             }
             let mut p = line.split(' ');
+            sha = p.next().unwrap_or("").trim_start_matches('^');
+            has_author = false;
             cur = BlameLine {
-                sha: p.next().unwrap_or("").trim_start_matches('^').to_string(),
+                sha: sha.to_string(),
                 orig_line: p.next().and_then(|x| x.parse().ok()).unwrap_or(0),
                 final_line: p.next().and_then(|x| x.parse().ok()).unwrap_or(0),
                 ..Default::default()
             };
             expecting_header = false;
         } else if let Some(t) = line.strip_prefix('\t') {
+            if let Some(at) = previous.insert(sha, v.len()) && !has_author {
+                let prior = &v[at];
+                cur.author.clone_from(&prior.author);
+                cur.author_email.clone_from(&prior.author_email);
+                cur.author_time = prior.author_time;
+                cur.summary.clone_from(&prior.summary);
+                cur.boundary |= prior.boundary;
+                // A commit may have supplied lines from multiple files with -C.
+                if cur.orig_path.is_none() {
+                    cur.orig_path.clone_from(&prior.orig_path);
+                }
+            }
             cur.text = t.strip_suffix('\r').unwrap_or(t).to_string();
             v.push(std::mem::take(&mut cur));
             expecting_header = true;
         } else if let Some(x) = line.strip_prefix("author ") {
+            has_author = true;
             cur.author = x.to_string();
         } else if let Some(x) = line.strip_prefix("author-mail ") {
             cur.author_email = x.trim_matches(['<', '>']).to_string();
@@ -691,6 +711,25 @@ u UU N... 100644 100644 100644 100644 a b c conflict.txt\0\
         assert_eq!(b[0].text, "line one");
         assert_eq!(b[1].final_line, 2);
         assert_eq!(b[1].author_email, "a@x");
+    }
+
+    #[test]
+    fn compact_blame_reuses_metadata_across_groups_and_respects_filename_changes() {
+        let input = "aaa 1 1 1\nauthor Ann\nauthor-mail <a@x>\nauthor-time 100\nsummary first\nboundary\nfilename old\n\tone\n\
+                     bbb 2 2 1\nauthor Ben\nfilename new\n\ttwo\n\
+                     aaa 7 3 2\nfilename other\n\tthree\naaa 8 4\n\tfour\n";
+        let lines = parse_blame(input);
+        assert_eq!(lines.len(), 4);
+        assert_eq!(lines[1].author, "Ben");
+        for line in &lines[2..] {
+            assert_eq!(line.author, "Ann");
+            assert_eq!(line.author_email, "a@x");
+            assert_eq!(line.author_time, 100);
+            assert_eq!(line.summary, "first");
+            assert!(line.boundary);
+            assert_eq!(line.orig_path.as_deref(), Some("other"));
+        }
+        assert_eq!((lines[3].orig_line, lines[3].final_line, lines[3].text.as_str()), (8, 4, "four"));
     }
 
     #[test]

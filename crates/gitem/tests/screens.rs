@@ -1235,3 +1235,43 @@ fn draw_site_screens() {
         site_save(&mut h, &dir, "merge");
     }
 }
+
+/// LFS is optional, even when rendering the other screenshots.
+#[test]
+#[ignore = "requires git-lfs and writes a screenshot to SITE_SHOTS_OUT"]
+fn draw_lfs_inventory() {
+    let dir = PathBuf::from(std::env::var("SITE_SHOTS_OUT").expect("SITE_SHOTS_OUT"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let git = GitExe::discover(None).unwrap();
+    if !git.run_raw(None, &["lfs", "version"]).is_ok_and(|o| o.ok()) { return; }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap().join("starforge");
+    let d = build_demo(&git, &root);
+    let run = |args: &[&str]| git.run(Some(&root), args).unwrap();
+    run(&["lfs", "install", "--local", "--skip-repo"]);
+    run(&["lfs", "track", "*.psd"]);
+    let paths = ["art/sky.psd", "art/ground.psd", "art/ship.psd", "art/interface.psd"];
+    for (i, path) in paths.iter().enumerate() {
+        d.write(path, &"Artwork".repeat((i + 1) * 1024));
+    }
+    d.write("art/background.psd", &format!("version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 9876543\n", "b".repeat(64)));
+    run(&["add", ".gitattributes", "art"]);
+    d.commit(0, 2, "Add artwork");
+    for path in [paths[1], paths[3]] {
+        std::fs::write(root.join(path), run(&["show", &format!("HEAD:{path}")]).stdout).unwrap();
+    }
+    let mut h = site_harness(&git, &root, |_| {});
+    // This scratch repository's only local programs are the LFS filters installed above.
+    if h.query_by_label("Let them run").is_some() {
+        settle_a_moment(&mut h);
+        click(&mut h, "Let them run");
+        quiet(&mut h);
+    }
+    open(&mut h, Tab::lfs());
+    wait_for(&mut h, "5 tracked files");
+    quiet(&mut h);
+    assert!(h.query_by_label("Let them run").is_none());
+    settle_a_moment(&mut h);
+    quiet(&mut h);
+    site_save(&mut h, &dir, "lfs");
+}

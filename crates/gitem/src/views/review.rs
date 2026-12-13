@@ -46,6 +46,8 @@ pub struct ReviewView {
     settled_base: Option<String>,
     base_typed: Option<Instant>,
     show_dismissed: bool,
+    pending_only: bool,
+    filter: String,
     selected: Option<String>,
     new_comment: String,
     replies: Vec<String>,
@@ -225,21 +227,33 @@ impl ReviewView {
                 error_box(ui, e, &p);
             }
         }
-        let (files, blobs) = self.files.get().cloned().unwrap_or_default();
+        let snapshot = self.files.value.take();
+        let (files, blobs) = snapshot.as_ref().map(|(f, b)| (f.as_slice(), Some(b))).unwrap_or_default();
         egui::Panel::left("review-files").resizable(true).default_size(300.0).show(ui, |ui| {
             let done = files.iter().filter(|f| self.saved.reviewed.contains(&f.path)).count();
             ui.label(RichText::new(format!("{done} of {} files reviewed", files.len())).small().color(p.dim));
+            if !files.is_empty() {
+                ui.add(egui::ProgressBar::new(done as f32 / files.len() as f32).desired_height(4.0).fill(p.good));
+                ui.add(input(&mut self.filter).hint_text("Filter files").desired_width(f32::INFINITY));
+                ui.toggle_value(&mut self.pending_only, "Unreviewed only");
+            }
             if ui.selectable_label(self.selected.is_none(), "All files").on_hover_text("General notes, and notes on every file").clicked() {
                 self.selected = None;
             }
-            egui::ScrollArea::vertical().id_salt("review-list").auto_shrink([false, false]).show(ui, |ui| {
-                for f in &files {
+            let query = self.filter.trim().to_lowercase();
+            let filtered: Vec<_> = files.iter().filter(|f| (!self.pending_only || !self.saved.reviewed.contains(&f.path)) && (query.is_empty() || f.path.to_lowercase().contains(&query))).collect();
+            let mut counts = HashMap::<String, usize>::new();
+            for thread in self.saved.threads.iter().filter(|t| !t.dismissed) {
+                *counts.entry(thread.path.clone()).or_default() += 1;
+            }
+            egui::ScrollArea::vertical().id_salt("review-list").auto_shrink([false, false]).show_rows(ui, ui.spacing().interact_size.y, filtered.len(), |ui, range| {
+                for f in &filtered[range] {
                     ui.horizontal(|ui| {
                         let mut on = self.saved.reviewed.contains(&f.path);
                         if ui.checkbox(&mut on, "").changed() {
                             if on {
                                 self.saved.reviewed.insert(f.path.clone());
-                                if let Some(b) = blobs.get(&f.path) {
+                                if let Some(b) = blobs.and_then(|b| b.get(&f.path)) {
                                     self.saved.reviewed_blobs.insert(f.path.clone(), b.clone());
                                 }
                             } else {
@@ -248,9 +262,9 @@ impl ReviewView {
                             }
                             self.save(cx);
                         }
-                        let notes = self.saved.threads.iter().filter(|t| t.path == f.path && !t.dismissed).count();
+                        let notes = counts.get(&f.path).copied().unwrap_or_default();
                         let label = if notes > 0 { format!("{} ({notes})", f.path) } else { f.path.clone() };
-                        if ui.selectable_label(self.selected.as_deref() == Some(&f.path), label).clicked() {
+                        if ui.add(egui::Button::selectable(self.selected.as_deref() == Some(&f.path), label).truncate()).on_hover_text(&f.path).clicked() {
                             self.selected = Some(f.path.clone());
                             cx.diff(self.source(), Some(&f.path));
                         }
@@ -258,6 +272,7 @@ impl ReviewView {
                 }
             });
         });
+        self.files.value = snapshot;
         egui::ScrollArea::vertical().id_salt("review-threads").auto_shrink([false, false]).show(ui, |ui| {
             let target = self.selected.clone().unwrap_or_default();
             ui.horizontal(|ui| {

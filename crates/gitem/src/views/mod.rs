@@ -23,6 +23,8 @@ pub mod history;
 pub mod home;
 pub mod inspect;
 pub mod launchpad;
+mod line_find;
+mod lfs;
 pub mod mergeview;
 pub mod patches;
 pub mod prune;
@@ -94,6 +96,7 @@ impl Tab {
     /// back as `Some` if it has to be a tab of its own after all.
     pub fn retarget(&mut self, new: Tab) -> Option<Tab> {
         match (self, new) {
+            (Tab::Tools(a), Tab::Tools(b)) => a.retarget(*b),
             (Tab::Changes(a), Tab::Changes(b)) => a.retarget(*b),
             (Tab::Search(a), Tab::Search(b)) => a.retarget(*b),
             (Tab::Patches(a), Tab::Patches(b)) => a.retarget(*b),
@@ -196,6 +199,10 @@ impl Tab {
                 Tab::file(other.strip_prefix("file:")?, None, None)
             }
         })
+    }
+
+    pub fn lfs() -> Self {
+        Tab::Tools(Box::new(tools::ToolsView::lfs()))
     }
 
     pub fn home() -> Self {

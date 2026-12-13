@@ -4,6 +4,7 @@
 pub const TABLE: &[(&str, &str)] = &[
     ("F1", "These shortcuts"),
     ("Ctrl+P", "Command palette: any command, branch or file"),
+    ("Ctrl+Shift+T", "Switch tabs across open repositories"),
     ("Ctrl+Shift+G", "Changes"),
     ("Ctrl+Shift+H", "Graph"),
     ("Ctrl+B", "Show or hide the sidebar"),
@@ -31,7 +32,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("Space", "Changes: stage or unstage the current file"),
     ("Enter", "Changes: open the current file's diff in a tab"),
     ("/", "Graph: find a ref"),
-    ("Ctrl+F", "Find in a file or a diff, or search the graph"),
+    ("Ctrl+F", "Find in files, diffs, changes, settings or the graph"),
     ("F3, Shift+F3", "Next and previous match"),
     ("F4, Shift+F4", "Find in files: open the next and previous result"),
     ("Alt+C, Alt+W, Alt+R", "Find in files: match case, whole words, regular expressions"),
@@ -75,6 +76,7 @@ pub const WORDS: &[(&str, &str)] = &[
 /// Commands whose keys can be changed: `(name, default keys, what it does)`. See also `CONTEXT`.
 pub const BINDABLE: &[(&str, &str, &str)] = &[
     ("palette", "Ctrl+P", "Command palette"),
+    ("switch_tabs", "Ctrl+Shift+T", "Switch tabs across open repositories"),
     ("refresh", "F5", "Reload this repository"),
     ("sidebar", "Ctrl+B", "Show or hide the sidebar"),
     ("changes", "Ctrl+Shift+G", "Changes"),
@@ -114,7 +116,7 @@ pub const CONTEXT: &[ContextKey] = &[
     ck("graph_find_ref", "/", "Graph: find a ref", &["Graph"], true),
     ck("changes_stage", "Space", "Changes: stage or unstage the current file", &["Changes"], true),
     ck("row_menu", "Shift+F10", "Changes and Graph: menu of the current row", &["Changes", "Graph"], true),
-    ck("find", "Ctrl+F", "Find in a file or a diff, or search the graph", &["Graph", "Diff", "File", "Editor"], false),
+    ck("find", "Ctrl+F", "Find in files, diffs, changes, settings or the graph", &["Graph", "Diff", "File", "Editor", "Changes", "Settings"], false),
     ck("find_next", "F3", "Next match", &["Graph", "Diff", "File", "Editor"], false),
     ck("find_prev", "Shift+F3", "Previous match", &["Graph", "Diff", "File", "Editor"], false),
     ck("editor_save", "Ctrl+S", "Editor: save", &["Editor"], false),

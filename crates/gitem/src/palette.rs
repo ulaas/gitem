@@ -47,6 +47,7 @@ fn meta(category: &str, label: &str) -> (&'static str, &'static str, Option<&'st
         "Bisect" => (icon::BUG_BEETLE, "Find the commit that broke something", None),
         "Patches" => (icon::BANDAIDS, "Saved patches", None),
         "Composer" => (icon::STACK, "Split work into commits", None),
+        "Git LFS" => (icon::WRENCH, "Large files, missing objects, tracking and locks", None),
         "Tools" => (icon::WRENCH, "Submodules, hooks, LFS, clean", None),
         "Config" => (icon::SLIDERS_HORIZONTAL, "Git's configuration values", None),
         "Credentials" => (icon::KEY, "Tokens and SSH keys", None),
@@ -116,6 +117,7 @@ fn meta(category: &str, label: &str) -> (&'static str, &'static str, Option<&'st
         "Copy Working Changes as Patch" | "Copy Repository Link" => (icon::COPY, "", None),
         "Publish Repository…" => (icon::CLOUD_ARROW_UP, "", None),
         "Open File from Remote Link…" => (icon::LINK, "", None),
+        "Switch Open Tabs" => (icon::STACK, "Across all repositories", Some("Ctrl+Shift+T")),
         "Zen Mode (Hide Side Panels)" => (icon::CORNERS_OUT, "", Some("Ctrl+Shift+Z")),
         "Open Terminal Here" => (icon::TERMINAL_WINDOW, "", None),
         "Refresh" => (icon::ARROWS_CLOCKWISE, "Reload this repository", Some("F5")),
@@ -154,6 +156,7 @@ pub fn commands() -> Vec<Item> {
     view!("Bisect", Tab::Bisect(Box::default()));
     view!("Patches", Tab::Patches(Box::default()));
     view!("Composer", Tab::Composer(Box::default()));
+    view!("Git LFS", Tab::lfs());
     view!("Tools", Tab::Tools(Box::default()));
     view!("Config", Tab::Config(Box::default()));
     view!("Credentials", Tab::Credentials(Box::default()));
@@ -372,6 +375,7 @@ pub fn commands() -> Vec<Item> {
             Ok(vec![Action::OpenTab(Tab::file(&path, Some(rev), line))])
         }));
     }));
+    v.push(item("App", "Switch Open Tabs", |cx| cx.out.push(Action::OpenTabSwitcher)));
     v.push(item("App", "Zen Mode (Hide Side Panels)", |cx| cx.out.push(Action::ToggleZen)));
     v.push(item("View", "IDE Mode: Edit Files from the Files Tree", |cx| cx.out.push(Action::Settings(Box::new(|s| s.ide_mode = !s.ide_mode)))));
     v.push(item("View", "Editor", |cx| cx.open(Tab::Editor(Box::default()))));
@@ -452,18 +456,18 @@ const WORKS_WITHOUT_REPO: [&str; 8] = ["Open Folder…", "Clone Repository…", 
 
 /// What the palette offers with no repository open: only what works there, and nothing that
 /// reads one. Without git, only what's about the app.
-pub fn commands_without_repo(has_git: bool, recent_repos: &[String]) -> Vec<Item> {
+pub fn commands_without_repo<'a>(has_git: bool, recent_repos: impl IntoIterator<Item = &'a String>) -> Vec<Item> {
     let mut v: Vec<Item> = commands().into_iter().filter(|i| WORKS_WITHOUT_REPO.contains(&i.label.as_str())).collect();
     v.push(item("View", "Pull Requests I'm In", |cx| cx.open(Tab::Launchpad(Box::default()))));
     if !has_git {
         v.retain(|i| i.category != "Git" && i.label != "Open Folder…");
         return v;
     }
-    for path in recent_repos.iter().take(12) {
+    for path in recent_repos.into_iter() {
         let target = path.clone();
         let name = path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(path);
         let mut it = item("Open recent", name, move |cx| cx.out.push(Action::OpenRepo(target.into())));
-        (it.glyph, it.detail, it.search, it.record) = (icon::FOLDER_OPEN, path.clone(), Some(path.clone()), false);
+        (it.glyph, it.detail, it.search, it.record) = (icon::FOLDER_OPEN, crate::widgets::shown_path(path), Some(path.clone()), false);
         v.push(it);
     }
     v
@@ -500,11 +504,12 @@ pub enum Mode {
     Branches,
     Files,
     Commits,
+    Tabs,
 }
 
 impl Mode {
     /// The modes with a prefix, in the footer's order.
-    const PREFIXED: [(Mode, char, &'static str); 4] = [(Mode::Commands, '>', "commands"), (Mode::Branches, '@', "branches"), (Mode::Files, '/', "files"), (Mode::Commits, ':', "commits")];
+    const PREFIXED: [(Mode, char, &'static str); 5] = [(Mode::Tabs, '~', "tabs"), (Mode::Commands, '>', "commands"), (Mode::Branches, '@', "branches"), (Mode::Files, '/', "files"), (Mode::Commits, ':', "commits")];
 
     /// Splits typed text into its mode and what's being searched for.
     pub fn parse(text: &str) -> (Mode, &str) {
@@ -523,6 +528,7 @@ impl Mode {
             Mode::Commands => icon::COMMAND,
             Mode::Branches => icon::GIT_BRANCH,
             Mode::Files => icon::FILE,
+            Mode::Tabs => icon::STACK,
             Mode::Commits => icon::GIT_COMMIT,
         }
     }
@@ -533,6 +539,7 @@ impl Mode {
             Mode::Commands => "Run a command",
             Mode::Branches => "Check out a branch",
             Mode::Files => "Open a file",
+            Mode::Tabs => "Switch tabs across open repositories",
             Mode::Commits => "Find a commit by message, author, or SHA",
         }
     }
@@ -543,6 +550,7 @@ impl Mode {
             Mode::Commands => Some("Commands"),
             Mode::Branches => Some("Branches"),
             Mode::Files => Some("Files"),
+            Mode::Tabs => Some("Tabs"),
             Mode::Commits => Some("Commits"),
         }
     }
@@ -698,6 +706,16 @@ pub struct PaletteState {
     data_gen: u64,
     /// With no repository open: whether git was found. The app says, each frame.
     pub outside: Option<bool>,
+    tabs: Vec<OpenTab>,
+}
+
+#[derive(PartialEq)]
+pub(crate) struct OpenTab {
+    pub root: std::path::PathBuf,
+    pub key: String,
+    pub title: String,
+    pub detail: String,
+    pub glyph: &'static str,
 }
 
 impl PaletteState {
@@ -710,10 +728,43 @@ impl PaletteState {
         Self { query: query.to_string(), cursor_to_end: true, ..Self::new() }
     }
 
+    pub(crate) fn sync_tabs(&mut self, repos: &[crate::app::RepoTab], active: usize) {
+        if Mode::parse(&self.query).0 != Mode::Tabs {
+            return;
+        }
+        let mut tabs = Vec::new();
+        for r in repos.iter().skip(active).chain(repos.iter().take(active)) {
+            let repo = r.repo.name();
+            for t in r.all_tabs() {
+                let detail = match t {
+                    Tab::Editor(e) if !e.path.is_empty() => format!("{repo} · {}", e.path),
+                    Tab::File(f) => format!("{repo} · {}", f.path),
+                    _ => format!("{repo} · {}", crate::widgets::shown_path(&r.repo.root.to_string_lossy())),
+                };
+                tabs.push(OpenTab { root: r.repo.root.clone(), key: t.key(), title: t.title(), detail, glyph: crate::chrome::tab_glyph(t) });
+            }
+        }
+        if tabs != self.tabs {
+            self.tabs = tabs;
+            self.data_gen += 1;
+        }
+    }
+
     fn collect(&mut self, ctx: &egui::Context, cx: &mut Cx, mode: Mode, q: &str) -> Vec<Item> {
         // Nothing below may run: it would read whatever folder gitem was started in.
         if let Some(has_git) = self.outside {
-            return if matches!(mode, Mode::All | Mode::Commands) { commands_without_repo(has_git, &cx.settings.recent_repos) } else { Vec::new() };
+            return if matches!(mode, Mode::All | Mode::Commands) { commands_without_repo(has_git, cx.settings.repository_shortcuts()) } else { Vec::new() };
+        }
+        if mode == Mode::Tabs {
+            return self.tabs.iter().map(|tab| {
+                let (root, key) = (tab.root.clone(), tab.key.clone());
+                let mut it = item("Open tabs", &tab.title, move |cx| cx.out.push(Action::FocusTab { root, key }));
+                it.glyph = tab.glyph;
+                it.detail = tab.detail.clone();
+                it.search = Some(format!("{} {}", tab.detail, tab.title));
+                it.record = false;
+                it
+            }).collect();
         }
         let mut items = Vec::new();
         if matches!(mode, Mode::All | Mode::Commands) {
@@ -807,8 +858,8 @@ impl PaletteState {
         }
         let now = ctx.input(|i| i.time);
         let t = ((now - *self.opened_at.get_or_insert(now)) / 0.14).clamp(0.0, 1.0) as f32;
-        let ease = 1.0 - (1.0 - t).powi(3);
-        if t < 1.0 {
+        let ease = if cx.settings.reduce_motion { 1.0 } else { 1.0 - (1.0 - t).powi(3) };
+        if !cx.settings.reduce_motion && t < 1.0 {
             ctx.request_repaint();
         }
 
@@ -935,7 +986,7 @@ impl PaletteState {
         if hits.is_empty() {
             let (rect, _) = ui.allocate_exact_size(vec2(width, 120.0), Sense::hover());
             let (title, hint) = match mode {
-                Mode::Branches | Mode::Files | Mode::Commits if self.outside.is_some() => ("No repository is open", "Open or clone one first, and this finds what's in it."),
+                Mode::Tabs | Mode::Branches | Mode::Files | Mode::Commits if self.outside.is_some() => ("No repository is open", "Open or clone one first, and this finds what's in it."),
                 Mode::Commits if self.commits.busy() => ("Loading commits…", ""),
                 Mode::Files if self.files.busy() => ("Loading files…", ""),
                 _ => ("No matches", "Check the spelling, or try fewer letters."),
@@ -1096,6 +1147,7 @@ mod tests {
         assert_eq!(Mode::parse(">  fetch "), (Mode::Commands, "fetch"));
         assert_eq!(Mode::parse("@main"), (Mode::Branches, "main"));
         assert_eq!(Mode::parse("/src/a.rs"), (Mode::Files, "src/a.rs"));
+        assert_eq!(Mode::parse("~ readme"), (Mode::Tabs, "readme"));
         assert_eq!(Mode::parse(":fix"), (Mode::Commits, "fix"));
         assert_eq!(Mode::parse(""), (Mode::All, ""));
     }

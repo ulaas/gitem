@@ -184,30 +184,30 @@ impl Palette {
     pub fn dark() -> Self {
         Self {
             dark: true,
-            bg: hex(0x0f1115),
-            panel: hex(0x161920),
-            panel2: hex(0x1c2027),
-            hover: hex(0x232834),
-            selection: hex(0x1d2d4f),
-            border: hex(0x262b35),
-            button: hex(0x232834),
-            button_hover: hex(0x2c3240),
-            button_border: hex(0x3a4150),
-            status_bg: hex(0x16233f),
-            text: hex(0xc9ced8),
-            dim: hex(0x9aa1b0),
-            faint: hex(0x737b8c),
-            accent: hex(0x3b6fe8),
-            on_accent: Color32::WHITE,
+            bg: hex(0x0b1018),
+            panel: hex(0x121a25),
+            panel2: hex(0x192433),
+            hover: hex(0x203046),
+            selection: hex(0x20395a),
+            border: hex(0x29374a),
+            button: hex(0x203046),
+            button_hover: hex(0x293d54),
+            button_border: hex(0x384e65),
+            status_bg: hex(0x162c46),
+            text: hex(0xe2eaf5),
+            dim: hex(0xa8bbcf),
+            faint: hex(0x8296ae),
+            accent: hex(0x71b5ff),
+            on_accent: hex(0x0b1018),
             add_bg: Color32::from_rgba_unmultiplied(25, 158, 112, 40),
             add_word: Color32::from_rgba_unmultiplied(25, 158, 112, 110),
             add_fg: hex(0x38c793),
             del_bg: Color32::from_rgba_unmultiplied(230, 103, 103, 40),
             del_word: Color32::from_rgba_unmultiplied(230, 103, 103, 110),
             del_fg: hex(0xe88080),
-            good: hex(0x0ca30c),
-            warn: hex(0xfab219),
-            danger: hex(0xd03b3b),
+            good: hex(0x54d5a5),
+            warn: hex(0xf4bc64),
+            danger: hex(0xff818d),
             conflict_bg: Color32::from_rgba_unmultiplied(250, 178, 25, 34),
             series: [hex(0x3987e5), hex(0xd95926), hex(0x199e70), hex(0xc98500), hex(0xd55181), hex(0x008300), hex(0x9085e9), hex(0xe66767)],
             seq: [hex(0x184f95), hex(0x1c5cab), hex(0x2a78d6), hex(0x5598e7), hex(0x86b6ef), hex(0xb7d3f6)],
@@ -394,8 +394,8 @@ pub fn dock_style(style: &egui::Style, p: &Palette) -> egui_dock::Style {
     s.tab_bar.corner_radius = CornerRadius { nw: radius::CARD, ne: radius::CARD, sw: 0, se: 0 };
     s.tab.hline_below_active_tab_name = false;
     s.tab.spacing = 0.0;
-    s.tab.active = tab(p.panel, p.text, none);
-    s.tab.focused = tab(p.panel, p.text, none);
+    s.tab.active = tab(p.panel2, p.text, none);
+    s.tab.focused = tab(p.accent_soft(), p.text, none);
     s.tab.inactive = tab(header, p.dim, none);
     s.tab.hovered = tab(mix(header, p.hover, 0.7), p.text, none);
     s.tab.active_with_kb_focus = tab(p.panel, p.text, p.accent);
@@ -555,9 +555,7 @@ pub fn apply(ctx: &egui::Context, p: &Palette, scale: f32, reduce_motion: bool) 
     style.spacing.interact_size.y = CONTROL_HEIGHT;
     // Small things are fiddly with a mouse. Their targets reach further than they show.
     style.interaction.interact_radius = 6.0;
-    if reduce_motion {
-        style.animation_time = 0.0;
-    }
+    style.animation_time = if reduce_motion { 0.0 } else { egui::Style::default().animation_time };
     // A thin handle that's quiet at rest and clear under the pointer, with no track behind it.
     style.spacing.scroll = egui::style::ScrollStyle { bar_width: 8.0, floating: true, floating_allocated_width: 0.0, active_handle_opacity: 0.35, interact_handle_opacity: 0.6, active_background_opacity: 0.0, interact_background_opacity: 0.0, ..egui::style::ScrollStyle::floating() };
     let heading = semibold(ctx, 17.0);

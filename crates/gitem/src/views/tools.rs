@@ -48,8 +48,7 @@ pub struct ToolsView {
     /// What would go, then the repositories inside this one that git leaves alone.
     clean_list: Task<(Vec<String>, Vec<String>)>,
     clean_gen: u64,
-    lfs: Task<Vec<LfsFile>>,
-    lfs_started: bool,
+    lfs: super::lfs::Inventory,
     sparse_text: Option<String>,
     sparse_cone: bool,
     sparse_read: Task<Vec<String>>,
@@ -59,6 +58,16 @@ pub struct ToolsView {
 }
 
 impl ToolsView {
+    pub(super) fn lfs() -> Self {
+        Self { page: Page::Lfs, ..Self::default() }
+    }
+
+    pub(super) fn retarget(&mut self, new: Self) {
+        if new.page == Page::Lfs {
+            self.page = Page::Lfs;
+        }
+    }
+
     pub fn key(&self) -> String {
         "tools".into()
     }
@@ -67,7 +76,7 @@ impl ToolsView {
     }
 
     pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (pg, t) in [
                 (Page::Submodules, "Submodules"),
                 (Page::Hooks, "Hooks"),
@@ -81,12 +90,12 @@ impl ToolsView {
             }
         });
         ui.separator();
-        egui::ScrollArea::vertical().id_salt("tools").auto_shrink([false, false]).show(ui, |ui| match self.page {
+        egui::ScrollArea::vertical().id_salt(("tools", self.page as usize)).auto_shrink([false, false]).show(ui, |ui| match self.page {
             Page::Submodules => self.submodules(ui, cx),
             Page::Hooks => self.hooks_ui(ui, cx),
             Page::Ignore => self.ignore(ui, cx),
             Page::Clean => self.clean(ui, cx),
-            Page::Lfs => self.lfs_ui(ui, cx),
+            Page::Lfs => self.lfs.ui(ui, cx),
             Page::Sparse => self.sparse(ui, cx),
             Page::Maintenance => self.maintenance(ui, cx),
         });
@@ -155,10 +164,10 @@ impl ToolsView {
             let r = cx.repo.clone();
             self.hooks.spawn(ui.ctx(), move || -> Result<Vec<HookInfo>, String> { Ok(r.hooks()) });
         }
-        let hooks = self.hooks.get().cloned().unwrap_or_default();
+        let hooks = self.hooks.value.as_deref().unwrap_or_default();
         ui.label(RichText::new("Disabled hooks are renamed with a .disabled suffix so they're easy to turn back on.").small().color(p.faint));
         let mut reload = false;
-        for h in &hooks {
+        for h in hooks {
             ui.horizontal(|ui| {
                 ui.add_sized([180.0, 20.0], egui::Label::new(RichText::new(&h.name).monospace()));
                 if h.exists {
@@ -260,7 +269,7 @@ impl ToolsView {
             let (r, d, i) = (cx.repo.clone(), self.clean_dirs, self.clean_ignored);
             self.clean_list.spawn(ui.ctx(), move || -> gitem_core::Result<_> { Ok((r.clean_preview(d, i)?, r.clean_left_alone()?)) });
         }
-        let (list, left_alone) = self.clean_list.get().cloned().unwrap_or_default();
+        let (list, left_alone) = self.clean_list.get().map(|(list, left)| (list.as_slice(), left.as_slice())).unwrap_or_default();
         ui.label(RichText::new(format!("{} would be deleted", plural(list.len(), "item", "items"))).color(p.dim));
         let b = egui::Button::new(RichText::new("Delete these…").color(crate::theme::ink_on(p.danger))).fill(p.danger);
         if ui.add_enabled(!list.is_empty(), b).on_disabled_hover_text("Nothing would be deleted.").clicked() {
@@ -276,59 +285,6 @@ impl ToolsView {
         }
         if list.len() > 500 {
             ui.label(RichText::new(format!("…and {} more", list.len() - 500)).small().color(p.faint));
-        }
-    }
-
-    fn lfs_ui(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let p = cx.pal.clone();
-        self.lfs.poll();
-        if !self.lfs_started {
-            self.lfs_started = true;
-            let r = cx.repo.clone();
-            self.lfs.spawn(ui.ctx(), move || r.lfs_files());
-        }
-        ui.horizontal(|ui| {
-            if ui.button("Install in this repository").clicked() {
-                cx.run(ops::lfs_install());
-            }
-            if ui.button("Track a pattern…").clicked() {
-                cx.form(forms::lfs_track_form());
-            }
-            if ui.button("Stop tracking…").clicked() {
-                cx.form(forms::lfs_pattern_form("Stop tracking a pattern", "Stop tracking", ops::lfs_untrack));
-            }
-            if ui.button("Lock a file…").on_hover_text("Needs a server that supports locks").clicked() {
-                cx.form(forms::lfs_pattern_form("Lock a file", "Lock", ops::lfs_lock));
-            }
-            if ui.button("Unlock a file…").clicked() {
-                cx.form(forms::lfs_unlock_form());
-            }
-            let op = ops::lfs_pull();
-            if crate::widgets::op_button(ui, &cx.data.ops_now, "Pull objects", &op).clicked() {
-                cx.run(op);
-            }
-            let op = ops::lfs_prune();
-            if crate::widgets::op_button(ui, &cx.data.ops_now, "Prune old objects", &op).clicked() {
-                cx.run(op);
-            }
-            if ui.button("Refresh").clicked() {
-                self.lfs_started = false;
-            }
-        });
-        if let Some(e) = &self.lfs.error {
-            ui.colored_label(p.warn, format!("Git LFS is unavailable: {e}"));
-            return;
-        }
-        let list = self.lfs.get().cloned().unwrap_or_default();
-        ui.label(RichText::new(plural(list.len(), "tracked file", "tracked files")).color(p.dim));
-        for f in &list {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(gitem_core::util::prefix(&f.oid, 10)).monospace().small().color(p.faint));
-                ui.label(&f.path);
-                if !f.downloaded {
-                    chip(ui, "pointer only", p.warn);
-                }
-            });
         }
     }
 

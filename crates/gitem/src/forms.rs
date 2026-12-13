@@ -767,6 +767,7 @@ pub fn clone_form_for(url: &str) -> FormDialog {
         .text("depth", "Depth (optional)", "")
         .check("recursive", "Include submodules", true)
         .check("partial", "Download file contents only as needed (--filter=blob:none)", false)
+        .check("skip_lfs", "Leave Git LFS files as placeholders until I pull them", false)
         .on_submit(|v| {
             let url = required(v, "url", "A URL")?;
             let parent = required(v, "parent", "A folder")?;
@@ -777,7 +778,11 @@ pub fn clone_form_for(url: &str) -> FormDialog {
                 None => None,
             };
             let make = if v.on("partial") { ops::clone_partial } else { ops::clone_repo };
-            Ok(vec![Action::RunGlobal { op: make(&url, &dest, depth, v.on("recursive"), v.opt("branch").as_deref()), open_after: Some(dest.into()) }])
+            let mut op = make(&url, &dest, depth, v.on("recursive"), v.opt("branch").as_deref());
+            if v.on("skip_lfs") {
+                op = op.env("GIT_LFS_SKIP_SMUDGE", "1");
+            }
+            Ok(vec![Action::RunGlobal { op, open_after: Some(dest.into()) }])
         })
 }
 
@@ -1125,6 +1130,21 @@ mod tests {
         set(&mut both, "lease", "1");
         set(&mut both, "force", "1");
         assert!(submit(&mut both).is_err(), "force would quietly turn the lease off");
+    }
+
+    #[test]
+    fn lfs_placeholders_only_apply_to_the_requested_clone() {
+        for partial in ["0", "1"] {
+            for skip in ["0", "1"] {
+                let mut form = clone_form();
+                for (name, value) in [("url", "u"), ("parent", "/work"), ("partial", partial), ("skip_lfs", skip)] {
+                    set(&mut form, name, value);
+                }
+                let actions = submit(&mut form).unwrap();
+                let Action::RunGlobal { op, .. } = &actions[0] else { panic!("expected a clone") };
+                assert_eq!(op.steps[0].env.contains(&("GIT_LFS_SKIP_SMUDGE".into(), "1".into())), skip == "1");
+            }
+        }
     }
 
     #[test]

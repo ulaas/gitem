@@ -16,7 +16,7 @@ const LINES_SHOWN: usize = 30;
 
 #[derive(Default)]
 pub struct StashHunksView {
-    files: Task<Vec<FileDiff>>,
+    files: Task<std::sync::Arc<Vec<FileDiff>>>,
     /// The status this list was read for.
     read_for: Option<u64>,
     /// By path, which hunks. A file whose hunks have changed loses its ticks: they'd mean other text.
@@ -56,9 +56,9 @@ impl StashHunksView {
         }
         if self.read_for != Some(cx.data.status_gen) && !self.files.busy() {
             self.read_for = Some(cx.data.status_gen);
-            self.files.spawn_git(ui.ctx(), cx.repo, |r| r.diff(&DiffSource::Unstaged, None, &DiffOpts::default()));
+            self.files.spawn_git(ui.ctx(), cx.repo, |r| r.diff(&DiffSource::Unstaged, None, &DiffOpts::default()).map(std::sync::Arc::new));
         }
-        let status = cx.status().cloned();
+        let status = cx.data.status.get().cloned();
         let staged: Vec<String> = status.iter().flat_map(|s| &s.entries).filter(|e| e.is_staged()).map(|e| e.path.clone()).collect();
         let head = status.as_ref().map(|s| s.head_sha.clone()).unwrap_or_default();
         let in_op = status.as_ref().is_some_and(|s| s.op != gitem_core::RepoOp::None);
@@ -99,7 +99,7 @@ impl StashHunksView {
             return;
         }
         egui::ScrollArea::vertical().id_salt("stash-hunks").auto_shrink([false, false]).show(ui, |ui| {
-            for f in &files {
+            for f in files.iter() {
                 let path = f.display_path().to_string();
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(crate::chrome::icon::FILE_TEXT).size(15.0).color(p.accent));

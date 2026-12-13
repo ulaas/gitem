@@ -576,31 +576,30 @@ impl GitExe {
         let code = status.code().unwrap_or(-1);
         let stderr = String::from_utf8_lossy(&stderr_all).into_owned();
 
+        // Bound conversion and allocation even for multi-megabyte command output.
+        // Three extra bytes allow a UTF-8 character crossing the cutoff to decode.
+        let mut output = if opts.is_write {
+            String::from_utf8_lossy(&stdout[..stdout.len().min(LOG_OUTPUT_CAP + 3)]).into_owned()
+        } else {
+            String::new()
+        };
+        if (opts.is_write || code != 0) && output.len() < LOG_OUTPUT_CAP {
+            let end = stderr.floor_char_boundary((LOG_OUTPUT_CAP - output.len()).min(stderr.len()));
+            output.push_str(&stderr[..end]);
+        }
+        if output.len() > LOG_OUTPUT_CAP {
+            output.truncate(output.floor_char_boundary(LOG_OUTPUT_CAP));
+        }
+        let entry = LogEntry {
+            command: display.clone(),
+            cwd: cwd.map(|c| c.display().to_string()).unwrap_or_default(),
+            code,
+            millis: start.elapsed().as_millis(),
+            output,
+            is_write: opts.is_write,
+        };
         if let Ok(mut log) = self.log.lock() {
-            let mut output = if opts.is_write {
-                let mut s = String::from_utf8_lossy(&stdout).into_owned();
-                s.push_str(&stderr);
-                s
-            } else if code != 0 {
-                stderr.clone()
-            } else {
-                String::new()
-            };
-            if output.len() > LOG_OUTPUT_CAP {
-                let mut end = LOG_OUTPUT_CAP;
-                while !output.is_char_boundary(end) {
-                    end -= 1;
-                }
-                output.truncate(end);
-            }
-            log.push_back(LogEntry {
-                command: display.clone(),
-                cwd: cwd.map(|c| c.display().to_string()).unwrap_or_default(),
-                code,
-                millis: start.elapsed().as_millis(),
-                output,
-                is_write: opts.is_write,
-            });
+            log.push_back(entry);
             while log.len() > LOG_CAP {
                 log.pop_front();
             }

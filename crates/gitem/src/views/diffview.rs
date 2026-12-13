@@ -35,14 +35,15 @@ const MAX_LONG_JOBS: usize = 400;
 
 #[derive(Default)]
 struct Prepared {
+    lfs: [Option<gitem_core::lfs::Pointer>; 2],
     /// Worked out once, as they mean walking every line of the file's diff.
     additions: usize,
     deletions: usize,
     /// Unified rows: a hunk's header, then each of its lines.
     unified: Vec<(usize, Option<usize>)>,
     unified_chars: usize,
-    /// The text of each unified row, for wrapping. A hunk's header has none.
-    unified_texts: Vec<Option<String>>,
+    /// Share the original text with search and wrapping instead of duplicating it.
+    source: Arc<FileDiff>,
     side: Vec<SideRow>,
     /// (hunk, line index) -> changed byte ranges within that line.
     words: HashMap<(usize, usize), Vec<(usize, usize)>>,
@@ -54,16 +55,23 @@ struct Prepared {
     marked: HashMap<(usize, usize), String>,
 }
 
-/// The rows holding `q`, already lower case, as they're laid out. Ascending.
-fn find_rows(pr: &Prepared, unified: bool, q: &str) -> Vec<usize> {
-    if unified {
-        pr.unified_texts.iter().enumerate().filter(|(_, t)| t.as_ref().is_some_and(|t| t.to_lowercase().contains(q))).map(|(i, _)| i).collect()
-    } else {
-        pr.side.iter().enumerate().filter(|(_, r)| [&r.left, &r.right].into_iter().flatten().any(|(_, t)| t.to_lowercase().contains(q))).map(|(i, _)| i).collect()
+impl Prepared {
+    fn unified_text(&self, &(h, line): &(usize, Option<usize>)) -> Option<&str> {
+        line.map(|l| self.marked.get(&(h, l)).unwrap_or(&self.source.hunks[h].lines[l].text).as_str())
+    }
+
+    fn find_rows(&self, unified: bool, pattern: &regex::Regex) -> Vec<usize> {
+        if unified {
+            self.unified.iter().enumerate().filter_map(|(i, row)| self.unified_text(row).is_some_and(|s| pattern.is_match(s)).then_some(i)).collect()
+        } else {
+            self.side.iter().enumerate().filter_map(|(i, r)| {
+                [&r.left, &r.right].into_iter().flatten().any(|(_, s)| pattern.is_match(s)).then_some(i)
+            }).collect()
+        }
     }
 }
 
-fn prepare(f: &FileDiff, dark: bool) -> Prepared {
+fn prepare(f: &Arc<FileDiff>, dark: bool) -> Prepared {
     let side = diff::side_by_side(f);
     let mut words = HashMap::new();
     for r in &side {
@@ -111,8 +119,7 @@ fn prepare(f: &FileDiff, dark: bool) -> Prepared {
             }
         }
     }
-    let unified_texts = unified.iter().map(|(h, l)| l.map(|l| marked.get(&(*h, l)).unwrap_or(&f.hunks[*h].lines[l].text).clone())).collect();
-    Prepared { additions: f.additions(), deletions: f.deletions(), unified, unified_chars, unified_texts, side, words, syntax: syn, max_chars, marked }
+    Prepared { lfs: gitem_core::lfs::diff_pointers(f), additions: f.additions(), deletions: f.deletions(), unified, unified_chars, source: f.clone(), side, words, syntax: syn, max_chars, marked }
 }
 
 fn change_for(f: &FileDiff) -> gitem_core::FileChange {
@@ -132,6 +139,8 @@ fn change_for(f: &FileDiff) -> gitem_core::FileChange {
 /// 20,000 files has 20,000 of these, and one screen.
 #[derive(Default)]
 struct Loaded {
+    /// A new asset may be far too large to pass through diff --no-index.
+    deferred_lfs: Option<u64>,
     files: Vec<Arc<FileDiff>>,
     /// One row per file, in the same order, for the list.
     rows: Vec<gitem_core::FileChange>,
@@ -173,23 +182,18 @@ pub struct DiffView {
     split_x: f32,
     opts: DiffOpts,
     full_file: bool,
+    preview_asset: bool,
     selected_file: usize,
     selected_lines: HashSet<(usize, usize)>,
-    /// What the selection was made on, to tell whether a reload changed anything under it.
-    selected_on: Option<(usize, Vec<diff::Hunk>)>,
     scroll_to_row: Option<usize>,
     /// A row of the unified list, for a match found there.
     scroll_to_unified: Option<usize>,
-    find_open: bool,
-    find: String,
-    /// Rows with a match, in the layout showing, and which of them is current.
-    find_hits: Vec<usize>,
-    find_pos: usize,
-    find_key: Option<(String, usize, bool, bool)>,
+    find: super::line_find::LineFind,
     images: ImagePair,
     /// An SVG's diff shows its two pictures, not its text.
     svg_pictures: bool,
-    wrap_key: String,
+    current_hunk: Option<usize>,
+    unified_layout: bool,
     dark: Option<bool>,
     needs_load: bool,
     file_filter: String,
@@ -220,19 +224,16 @@ impl DiffView {
             split_x: 0.0,
             opts: DiffOpts::default(),
             full_file: false,
+            preview_asset: false,
             selected_file: 0,
             selected_lines: HashSet::new(),
-            selected_on: None,
             scroll_to_row: None,
             scroll_to_unified: None,
-            find_open: false,
-            find: String::new(),
-            find_hits: Vec::new(),
-            find_pos: 0,
-            find_key: None,
+            find: Default::default(),
             images: ImagePair::default(),
             svg_pictures: false,
-            wrap_key: String::new(),
+            current_hunk: None,
+            unified_layout: false,
             dark: None,
             needs_load: true,
             file_filter: String::new(),
@@ -318,35 +319,53 @@ impl DiffView {
         }
         let dark = cx.pal.dark;
         self.dark = Some(dark);
-        // Any file saved anywhere reloads this, which is no reason to lose a selection. Once
-        // the new diff is here, it stays if those lines are still what they were.
-        self.selected_on = (!self.selected_lines.is_empty()).then(|| self.files.get().and_then(|l| l.files.get(self.selected_file)).map(|f| (self.selected_file, f.hunks.clone()))).flatten();
-        self.preparing.stop();
-        self.long_jobs.clear();
-        self.load_no += 1;
-        self.wrapped_tops = None;
         // The file on screen comes ready with the load, so a reload swaps it in one piece.
         let selected = self.selected_file;
+        let defer = src == DiffSource::Untracked && !self.preview_asset;
         self.files.spawn_git(ctx, cx.repo, move |repo| -> Result<Loaded, String> {
+            if defer && let Some(path) = path.as_deref()
+                && let Ok(meta) = std::fs::symlink_metadata(repo.root.join(path))
+                && meta.is_file() && meta.len() >= 8 * 1024 * 1024
+                && repo.lfs_paths([path]).is_ok_and(|paths| paths.contains(path)) {
+                return Ok(Loaded { deferred_lfs: Some(meta.len()), ..Loaded::default() });
+            }
             let files: Vec<Arc<FileDiff>> = repo.diff(&src, path.as_deref(), &opts).map_err(|e| e.to_string())?.into_iter().map(Arc::new).collect();
             let rows = files.iter().map(|f| change_for(f)).collect();
             let at = if selected < files.len() { selected } else { 0 };
             let prepared = files.get(at).map(|f| (at, Arc::new(prepare(f, dark)))).into_iter().collect();
-            Ok(Loaded { files, rows, prepared })
+            Ok(Loaded { files, rows, prepared, deferred_lfs: None })
         });
     }
 
     pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        if self.files.poll() {
-            let same = self.selected_on.take().is_some_and(|(at, hunks)| at == self.selected_file && self.files.get().and_then(|l| l.files.get(at)).is_some_and(|f| f.hunks == hunks));
-            if !same {
-                self.selected_lines.clear();
+        // Keep the actual file, even if paths were added or removed ahead of it.
+        // Compare with the selection at delivery time, since it can change during a load.
+        if self.files.busy() {
+            let was = self.files.get().and_then(|l| l.files.get(self.selected_file)).cloned();
+            if self.files.poll() && self.files.error.is_none() {
+                self.preparing.stop();
+                self.preparing_for = None;
+                self.filtered = None;
+                self.load_no += 1;
+                self.current_hunk = None;
+                self.long_jobs.clear();
+                self.wrapped_tops = None;
+                self.find.invalidate();
+                let files = self.files.get().map_or(&[][..], |l| l.files.as_slice());
+                let at = was.as_ref().and_then(|old| files.iter().position(|f| f.new_path == old.new_path && f.old_path == old.old_path));
+                self.selected_file = at.unwrap_or(0);
+                if !self.selected_lines.is_empty() && !at.is_some_and(|i| was.as_ref().is_some_and(|old| old.hunks == files[i].hunks)) {
+                    self.selected_lines.clear();
+                }
             }
         }
         if self.preparing.poll()
             && let (Some((at, p)), Some(loaded)) = (self.preparing.value.take(), self.files.value.as_mut())
         {
             loaded.prepared.insert(at, p);
+            if self.selected_file == at {
+                self.find.invalidate();
+            }
         }
         let live = matches!(self.src, DiffSource::Unstaged | DiffSource::Staged | DiffSource::WorkingVsHead | DiffSource::WorkingVs(_) | DiffSource::Untracked);
         // A load under way finishes first, and this starts another when it lands.
@@ -358,7 +377,6 @@ impl DiffView {
         }
 
         self.toolbar(ui, cx);
-        self.find_bar(ui, cx);
         ui.separator();
 
         if let Some(e) = &self.files.error {
@@ -368,7 +386,22 @@ impl DiffView {
             spinner_row(ui, "Computing diff…", cx.pal);
             return;
         };
-        if loaded.files.is_empty() {
+        if let Some(bytes) = loaded.deferred_lfs {
+            ui.horizontal_wrapped(|ui| {
+                ui.strong("New Git LFS file");
+                chip(ui, &super::lfs::size(bytes), cx.pal.accent);
+                ui.label(self.path.as_deref().unwrap_or_default());
+            });
+            ui.label("This file matches an LFS rule. The preview is paused to avoid reading the entire asset into memory.");
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Open Git LFS").clicked() { cx.open(Tab::lfs()); }
+                if small_button(ui, "Load preview anyway").clicked() {
+                    self.preview_asset = true;
+                    self.needs_load = true;
+                    ui.ctx().request_repaint();
+                }
+            });
+        } else if loaded.files.is_empty() {
             let nested = self.src == DiffSource::Untracked && self.path.as_deref().is_some_and(|p| cx.repo.is_nested_repo(p));
             let hint = if nested {
                 "This folder is a Git repository of its own, so its files have no diff here."
@@ -385,6 +418,12 @@ impl DiffView {
             if self.selected_file >= loaded.files.len() {
                 self.selected_file = 0;
             }
+            let unified = self.mode == Mode::Unified || ui.available_width() < MIN_SPLIT_WIDTH;
+            if self.unified_layout != unified {
+                self.unified_layout = unified;
+                self.find.invalidate();
+            }
+            self.find_bar(ui, cx, &loaded);
             let f = loaded.files[self.selected_file].clone();
             match loaded.prepared.get(&self.selected_file).cloned() {
                 Some(prepared) => self.content(ui, cx, &f, &prepared),
@@ -419,6 +458,9 @@ impl DiffView {
                     self.selected_file = i;
                     self.selected_lines.clear();
                     self.scroll_to_row = None;
+                    self.scroll_to_unified = None;
+                    self.current_hunk = None;
+                    self.find.invalidate();
                 }
             }
         });
@@ -429,8 +471,11 @@ impl DiffView {
         let mut reload = false;
         // Wraps, or the buttons at the end would run underneath the Details panel.
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.mode, Mode::Split, "Side by side");
-            ui.selectable_value(&mut self.mode, Mode::Unified, "Unified");
+            if ui.selectable_value(&mut self.mode, Mode::Split, "Side by side").changed()
+                | ui.selectable_value(&mut self.mode, Mode::Unified, "Unified").changed()
+            {
+                self.find.invalidate();
+            }
             ui.separator();
             let label = match self.opts.ws {
                 WsMode::None => "Whitespace \u{E136}",
@@ -511,78 +556,23 @@ impl DiffView {
         }
     }
 
-    fn find_bar(&mut self, ui: &mut Ui, cx: &Cx) {
-        if cx.in_front && !cx.dialog_open && ui.input(|i| crate::keys::context_pressed(i, &cx.settings.key_bindings, "find")) {
-            self.find_open = !self.find_open;
-        }
-        if !self.find_open {
-            return;
-        }
-        let mut changed = false;
-        let mut step = 0;
-        ui.horizontal(|ui| {
-            let r = ui.add(crate::widgets::input(&mut self.find).hint_text("Find in this file's diff").desired_width(240.0));
-            changed = r.changed();
-            if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                step = 1;
-                r.request_focus();
-            }
-            if ui.input(|i| crate::keys::context_pressed(i, &cx.settings.key_bindings, "find_next")) {
-                step = 1;
-            }
-            if ui.input(|i| crate::keys::context_pressed(i, &cx.settings.key_bindings, "find_prev")) {
-                step = -1;
-            }
-            if small_icon_button(ui, "\u{E13C}", "Previous match", &crate::keys::context_label(&cx.settings.key_bindings, "find_prev")).clicked() {
-                step = -1;
-            }
-            if small_icon_button(ui, "\u{E136}", "Next match", &crate::keys::context_label(&cx.settings.key_bindings, "find_next")).clicked() {
-                step = 1;
-            }
-            let says = if self.find.is_empty() { String::new() } else if self.find_hits.is_empty() { "No matches".to_string() } else { format!("{} of {}", self.find_pos + 1, self.find_hits.len()) };
-            ui.label(RichText::new(says).small().color(cx.pal.dim));
-            if crate::widgets::small_button(ui, "Close").clicked() {
-                self.find_open = false;
-                self.find_hits.clear();
-            }
+    fn find_bar(&mut self, ui: &mut Ui, cx: &Cx, loaded: &Loaded) {
+        let unified = self.unified_layout;
+        let scan = loaded.prepared.get(&self.selected_file).map(|pr| {
+            let pr = pr.clone();
+            move |pattern: &regex::Regex| pr.find_rows(unified, pattern)
         });
-        // Each frame only while the answer can change: the text, the file or the layout.
-        let key = (self.find.clone(), self.selected_file, self.mode == Mode::Unified, self.files.get().is_some());
-        if changed || self.find_key.as_ref() != Some(&key) {
-            self.find_key = Some(key);
-            self.update_find();
-        }
-        if step != 0 && !self.find_hits.is_empty() {
-            let n = self.find_hits.len() as i32;
-            self.find_pos = (self.find_pos as i32 + step).rem_euclid(n) as usize;
-            self.scroll_to_hit();
-        }
-    }
-
-    fn update_find(&mut self) {
-        self.find_hits.clear();
-        self.find_pos = 0;
-        let q = self.find.to_lowercase();
-        if q.is_empty() {
-            return;
-        }
-        let hits = self.files.get().and_then(|l| l.prepared.get(&self.selected_file)).map(|pr| find_rows(pr, self.mode == Mode::Unified, &q));
-        self.find_hits = hits.unwrap_or_default();
-        self.scroll_to_hit();
-    }
-
-    fn scroll_to_hit(&mut self) {
-        let Some(&row) = self.find_hits.get(self.find_pos) else { return };
-        if self.mode == Mode::Unified && !self.wrap {
-            self.scroll_to_unified = Some(row);
-        } else {
-            self.scroll_to_row = Some(row);
+        if let Some(row) = self.find.bar(ui, cx, "Find in this file's diff", scan) {
+            if unified && !self.wrap {
+                self.scroll_to_unified = Some(row);
+            } else {
+                self.scroll_to_row = Some(row);
+            }
         }
     }
 
     fn paint_hit(&self, ui: &Ui, rect: Rect, i: usize, pal: &crate::theme::Palette) {
-        if self.find_hits.binary_search(&i).is_ok() {
-            let current = self.find_hits.get(self.find_pos) == Some(&i);
+        if let Some(current) = self.find.hit(i) {
             ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(if current { 2.0 } else { 1.0 }, if current { pal.accent } else { pal.accent.gamma_multiply(0.5) }), egui::StrokeKind::Inside);
         }
     }
@@ -590,14 +580,21 @@ impl DiffView {
     fn jump(&mut self, dir: i32) {
         let Some(loaded) = self.files.get() else { return };
         let Some(pr) = loaded.prepared.get(&self.selected_file) else { return };
-        let headers: Vec<usize> = pr.side.iter().enumerate().filter(|(_, r)| r.is_hunk_header).map(|(i, _)| i).collect();
+        let headers: Vec<usize> = if self.unified_layout {
+            pr.unified.iter().enumerate().filter_map(|(i, (_, line))| line.is_none().then_some(i)).collect()
+        } else {
+            pr.side.iter().enumerate().filter(|(_, r)| r.is_hunk_header).map(|(i, _)| i).collect()
+        };
         if headers.is_empty() {
             return;
         }
-        let cur = self.wrap_key.parse::<usize>().unwrap_or(0);
-        let next = (cur as i32 + dir).rem_euclid(headers.len() as i32) as usize;
-        self.wrap_key = next.to_string();
-        self.scroll_to_row = Some(headers[next]);
+        let next = self.current_hunk.map_or_else(|| if dir < 0 { headers.len() - 1 } else { 0 }, |cur| (cur as i32 + dir).rem_euclid(headers.len() as i32) as usize);
+        self.current_hunk = Some(next);
+        if self.unified_layout && !self.wrap {
+            self.scroll_to_unified = Some(headers[next]);
+        } else {
+            self.scroll_to_row = Some(headers[next]);
+        }
     }
 
     fn selected_by_hunk(&self) -> Vec<(usize, Vec<usize>)> {
@@ -679,7 +676,7 @@ impl DiffView {
 
     fn content(&mut self, ui: &mut Ui, cx: &mut Cx, f: &FileDiff, pr: &Prepared) {
         let pal = cx.pal.clone();
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let name = if f.is_rename { format!("{} → {}", f.old_path, f.new_path) } else { f.display_path().to_string() };
             ui.label(RichText::new(name).strong());
             ui.label(RichText::new(format!("+{}", pr.additions)).color(pal.add_fg).monospace());
@@ -710,6 +707,20 @@ impl DiffView {
                 }
             }
         });
+        if pr.lfs.iter().any(Option::is_some) {
+            ui.separator();
+            ui.heading("Git LFS");
+            for (side, pointer) in ["Before", "After"].into_iter().zip(&pr.lfs) {
+                if let Some(pointer) = pointer {
+                    super::lfs::object(ui, cx, side, pointer);
+                } else if !(f.is_new || f.is_deleted) {
+                    ui.label(format!("{side} is not an LFS pointer"));
+                }
+            }
+            if self.can_stage() { ui.weak("Stage or unstage this change as a whole file to keep the pointer intact."); }
+            if ui.button("Open Git LFS").clicked() { cx.open(Tab::lfs()); }
+            return;
+        }
         if crate::svg::is_svg(f.display_path()) && !f.is_binary {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.svg_pictures, false, "Text");
@@ -902,7 +913,7 @@ impl DiffView {
         let heights: Vec<f32> = if split {
             pr.side.iter().map(|r| lines(r.left.as_ref().map(|x| x.1.as_str())).max(lines(r.right.as_ref().map(|x| x.1.as_str()))) as f32 * row_h).collect()
         } else {
-            pr.unified_texts.iter().map(|t| lines(t.as_deref()) as f32 * row_h).collect()
+            pr.unified.iter().map(|row| lines(pr.unified_text(row)) as f32 * row_h).collect()
         };
         let mut tops = Vec::with_capacity(heights.len() + 1);
         let mut y = 0.0;
@@ -1017,7 +1028,7 @@ impl DiffView {
             empty_state(ui, "Binary file", "This file can't be compared as text.", &pal);
             return;
         }
-        let key = format!("{:?}:{path}", self.src);
+        let key = format!("{}:{:?}:{path}", self.load_no, self.src);
         if self.images.loaded_for.as_deref() != Some(&key) {
             self.images = ImagePair { loaded_for: Some(key), ..Default::default() };
             let (src, old_path, new_path) = (self.src.clone(), f.old_path.clone(), path.clone());
@@ -1034,11 +1045,15 @@ impl DiffView {
                     _ => (None, None),
                 };
                 let old = old_rev.and_then(|r| repo.file_at(&r, &old_path).ok());
+                let mut why = None;
                 let new = match new_rev {
                     Some(r) => repo.file_at(&r, &new_path).ok(),
+                    None if std::fs::metadata(repo.root.join(&new_path)).is_ok_and(|m| m.len() >= MAX_INLINE_IMAGE as u64) => {
+                        why = Some("The working image exceeds the 32 MiB preview limit.".into());
+                        None
+                    }
                     None => repo.worktree_file(&new_path).ok(),
                 };
-                let mut why = None;
                 let mut decode = |bytes: Option<Vec<u8>>| {
                     let b = bytes.filter(|b| b.len() < MAX_INLINE_IMAGE)?;
                     if !svg {
@@ -1090,7 +1105,7 @@ impl DiffView {
                     }
                     None => {
                         // An SVG that couldn't be drawn is there all the same, and the line above says why.
-                        ui.label(RichText::new(if svg && self.images.why.is_some() { "Not present, or not drawn" } else { "Not present" }).color(pal.faint));
+                        ui.label(RichText::new(if self.images.why.is_some() { "Not present, or not drawn" } else { "Not present" }).color(pal.faint));
                     }
                 }
             }

@@ -175,7 +175,15 @@ impl HomeView {
             ui.add_space(4.0);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
-                ui.label(RichText::new(name).size(22.0).strong().color(p.text));
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(name).font(crate::theme::semibold(ui.ctx(), 22.0)).color(p.text));
+                    let path = cx.repo.root.to_string_lossy().replace('\\', "/");
+                    let pinned = cx.settings.pinned_repos.contains(&path);
+                    let label = if pinned { "Unpin repository" } else { "Pin repository" };
+                    if crate::chrome::icon_button(ui, icon::PUSH_PIN, label, "Keep this repository at the top of the welcome screen", pinned, &p).clicked() {
+                        cx.out.push(Action::Settings(Box::new(move |s| s.set_pinned(path, !pinned))));
+                    }
+                });
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     ui.label(RichText::new(icon::FOLDER).size(12.0).color(p.faint));
@@ -194,15 +202,13 @@ impl HomeView {
     /// Four numbers that say how things stand.
     fn stats(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let p = cx.pal.clone();
-        let Some(st) = cx.status().cloned() else {
+        let Some(st) = cx.status() else {
             spinner_row(ui, "Reading status…", &p);
             return;
         };
         let stashes = cx.data.stashes().len();
         let worktrees = cx.data.worktrees().iter().filter(|w| !w.is_current).count();
-        let staged = st.entries.iter().filter(|e| e.is_staged()).count();
-        let unstaged = st.entries.iter().filter(|e| e.is_unstaged()).count();
-        let conflicts = st.conflicts().count();
+        let crate::data::StatusCounts { staged, unstaged, conflicts } = cx.data.counts();
 
         let branch = st.branch.clone().unwrap_or_else(|| format!("detached at {}", gitem_core::util::prefix(&st.head_sha, 8)));
         let (sync, sync_color) = match (st.ahead, st.behind) {

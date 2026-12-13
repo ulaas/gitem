@@ -116,7 +116,7 @@ impl ComposerView {
             }
         }
         self.settle_run(ui.ctx(), cx);
-        let Some(st) = cx.status().cloned() else {
+        let Some(st) = cx.data.status.get().cloned() else {
             match &cx.data.status.error {
                 Some(e) => error_box(ui, e, &cx.pal.clone()),
                 None => spinner_row(ui, "Reading status…", &cx.pal.clone()),

@@ -19,7 +19,7 @@ use crate::views::Tab;
 use crate::views::graphcols::Columns;
 use crate::widgets::*;
 
-const ROW_H: f32 = 24.0;
+const ROW_H: f32 = 27.0;
 const LANE_W: f32 = 14.0;
 const WIP: &str = "__WIP__";
 
@@ -61,6 +61,56 @@ struct Filters {
     preset: Option<Vec<String>>,
 }
 
+// Full history is an identity mapping. Filtered results share their sorted indices
+// with the search navigator, so scrolling never copies the history.
+struct Visible {
+    len: usize,
+    indices: Option<Arc<[usize]>>,
+}
+
+impl Visible {
+    fn row(&self, pos: usize) -> usize {
+        self.indices.as_ref().map_or(pos, |rows| rows[pos])
+    }
+
+    fn position(&self, row: usize) -> Option<usize> {
+        match &self.indices {
+            Some(rows) => rows.binary_search(&row).ok(),
+            None => (row < self.len).then_some(row),
+        }
+    }
+
+    fn range(&self, anchor: usize, end: usize) -> impl Iterator<Item = usize> + '_ {
+        let b = self.position(end).expect("clicked row is visible");
+        let a = self.position(anchor).unwrap_or(b);
+        (a.min(b)..=a.max(b)).map(|pos| self.row(pos))
+    }
+}
+
+#[test]
+fn shift_selection_skips_hidden_rows_and_drops_hidden_anchors() {
+    let rows = Visible { len: 3, indices: Some(Arc::from([1, 5, 9])) };
+    assert_eq!(rows.range(9, 1).collect::<Vec<_>>(), [1, 5, 9]);
+    assert_eq!(rows.range(2, 9).collect::<Vec<_>>(), [9]);
+    let all = Visible { len: 100_000, indices: None };
+    assert_eq!(all.position(100_000), None);
+    assert_eq!(all.range(2, 4).collect::<Vec<_>>(), [2, 3, 4]);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Marker {
+    Ref(RefKind),
+    Match,
+    Head,
+}
+
+struct Density {
+    filtered: bool,
+    lines: bool,
+    bins: Vec<(u64, Option<Marker>)>,
+    peak: u64,
+}
+
 pub struct GraphView {
     data: Task<Graph>,
     loaded_gen: u64,
@@ -81,7 +131,8 @@ pub struct GraphView {
     /// A ref being looked up to jump to, and the name asked for.
     jump: Task<(String, String)>,
     egui_ctx: egui::Context,
-    match_list: Vec<usize>,
+    match_list: Arc<[usize]>,
+    density: Option<Density>,
     match_pos: usize,
     filter_to_matches: bool,
     wip: bool,
@@ -127,7 +178,8 @@ impl Default for GraphView {
             last_scroll_y: 0.0,
             query: String::new(),
             matches: Task::default(),
-            match_list: Vec::new(),
+            match_list: Arc::default(),
+            density: None,
             match_pos: 0,
             filter_to_matches: false,
             wip: false,
@@ -306,8 +358,9 @@ impl GraphView {
             let loaded = commits.len();
             let more = loaded >= limit;
             commits = graph::hide_stash_internals(commits, &stash_shas);
+            let stash_ids: HashSet<_> = stash_shas.iter().collect();
             for c in &mut commits {
-                if stash_shas.contains(&c.sha) && !c.refs.iter().any(|r| r.kind == RefKind::Stash) {
+                if stash_ids.contains(&c.sha) && !c.refs.iter().any(|r| r.kind == RefKind::Stash) {
                     c.refs.push(RefLabel { kind: RefKind::Stash, name: "stash".into(), current: false });
                 }
             }
@@ -333,7 +386,9 @@ impl GraphView {
         let q = self.query.trim().to_string();
         if q.is_empty() {
             self.matches = Task::default();
-            self.match_list.clear();
+            self.match_list = Arc::default();
+            self.density = None;
+            self.filter_to_matches = false;
             return;
         }
         let opts = (self.match_all, self.match_case, self.regex);
@@ -354,6 +409,9 @@ impl GraphView {
         // Wraps, or a narrow panel would be stretched and clip the rightmost columns.
         ui.horizontal_wrapped(|ui| {
             let r = ui.add(crate::widgets::input(&mut self.query).hint_text("Search commits").desired_width(220.0)).on_hover_text("Words in the message, or @me, @:author, committer:, file:, change:, #:sha");
+            if r.changed() && self.query.trim().is_empty() {
+                self.run_search(ui.ctx(), cx);
+            }
             if std::mem::take(&mut self.focus_search) {
                 r.request_focus();
             }
@@ -386,9 +444,7 @@ impl GraphView {
                 toggle(ui, &mut self.filter_to_matches, "Only matches", "Hide commits that don't match");
                 if small_icon_button(ui, icon::X, "Clear search", "").clicked() {
                     self.query.clear();
-                    self.matches = Task::default();
-                    self.match_list.clear();
-                    self.filter_to_matches = false;
+                    self.run_search(ui.ctx(), cx);
                 }
             }
             ui.separator();
@@ -560,7 +616,9 @@ impl GraphView {
         self.land_jump(cx);
         self.keys(ui, cx);
         self.ref_finder(ui, cx);
-        self.stats.poll();
+        if self.stats.poll() {
+            self.density = None;
+        }
         if (cx.settings.graph_changes_column || self.minimap_lines) && self.stats_gen != Some(cx.data.refs_gen) {
             self.stats_gen = Some(cx.data.refs_gen);
             let (r, limit) = (cx.repo.clone(), self.limit.max(1));
@@ -603,7 +661,7 @@ impl GraphView {
 
     /// One pill per other worktree, with its uncommitted-change count.
     fn worktree_pills(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let trees = cx.data.worktrees().to_vec();
+        let trees = cx.data.worktrees();
         if trees.len() < 2 {
             return;
         }
@@ -619,7 +677,7 @@ impl GraphView {
         let mut focus = None;
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Worktrees").small().color(cx.pal.faint));
-            for w in &trees {
+            for w in trees {
                 let name = w.branch.clone().unwrap_or_else(|| "detached".to_string());
                 let n = self.worktree_counts.get().and_then(|m| m.get(&w.path)).copied().unwrap_or(0);
                 let text = if n > 0 { format!("{name} ({n})") } else { name.clone() };
@@ -710,8 +768,9 @@ impl GraphView {
     }
 
     fn recompute_matches(&mut self) {
+        self.density = None;
         let (Some(g), Some(m)) = (self.data.get(), self.matches.get()) else {
-            self.match_list.clear();
+            self.match_list = Arc::default();
             return;
         };
         self.match_list = g.commits.iter().enumerate().filter(|(_, c)| m.contains(&c.sha)).map(|(i, _)| i).collect();
@@ -741,7 +800,7 @@ impl GraphView {
         let ((x_changes, changes_w), (x_author, author_w), (x_date, date_w), (x_sha, sha_w)) = (at("changes"), at("author"), at("date"), at("sha"));
         let (show_refs, show_author, show_date, show_sha) = (refs_w > 0.0, author_w > 0.0, date_w > 0.0, sha_w > 0.0);
 
-        let (hdr, _) = ui.allocate_exact_size(vec2(total_w, 22.0), Sense::hover());
+        let (hdr, _) = ui.allocate_exact_size(vec2(total_w, 26.0), Sense::hover());
         ui.painter().rect_filled(hdr, 0.0, p.panel2);
         self.cols.header(ui, hdr, &cols, &p, cx);
 
@@ -756,19 +815,24 @@ impl GraphView {
         }
 
         // Row order: all commits, or only matches when filtering.
-        let visible: Vec<usize> = if self.filter_to_matches && self.matches.get().is_some() { self.match_list.clone() } else { (0..g.commits.len()).collect() };
+        let indices = (self.filter_to_matches && self.matches.get().is_some()).then(|| self.match_list.clone());
+        let visible = Visible { len: indices.as_ref().map_or(g.commits.len(), |v| v.len()), indices };
+        if visible.len == 0 {
+            empty_state(ui, "No matching commits", "Clear the filters or try another search.", &p);
+            return;
+        }
         let match_set: Option<&HashSet<String>> = self.matches.get();
 
         let area_h = ui.available_height();
         let area_top = ui.cursor().top();
         let mut sa = egui::ScrollArea::vertical().id_salt("graph-rows").auto_shrink([false, false]).max_width(total_w - minimap_w);
         if let Some(target) = self.scroll_to.take() {
-            let pos = visible.iter().position(|&v| v == target).unwrap_or(0);
+            let pos = visible.position(target).unwrap_or(0);
             // Rows sit edge to edge: the spacing set for them below is zero.
             sa = sa.vertical_scroll_offset((pos as f32 * ROW_H - area_h / 3.0).max(0.0));
         }
         if let Some(target) = self.reveal.take()
-            && let Some(pos) = visible.iter().position(|&v| v == target)
+            && let Some(pos) = visible.position(target)
         {
             let top = pos as f32 * ROW_H;
             if top < self.last_scroll_y {
@@ -782,10 +846,10 @@ impl GraphView {
 
         let out = ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            sa.show_rows(ui, ROW_H, visible.len(), |ui, range| {
+            sa.show_rows(ui, ROW_H, visible.len, |ui, range| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for vi in range {
-                    let i = visible[vi];
+                    let i = visible.row(vi);
                     let c = &g.commits[i];
                     let r = g.rows.row(i);
                     let is_wip = c.sha == WIP;
@@ -804,7 +868,10 @@ impl GraphView {
                         Color32::TRANSPARENT
                     };
                     if bg != Color32::TRANSPARENT {
-                        ui.painter().rect_filled(rect, 0.0, bg);
+                        ui.painter().rect_filled(rect, 4.0, bg);
+                        if selected {
+                            ui.painter().rect_filled(Rect::from_min_size(rect.min + vec2(0.0, 3.0), vec2(3.0, ROW_H - 6.0)), 2.0, p.accent);
+                        }
                     }
 
                     let lane_x = |col: u16| rect.left() + x_graph + lane_offsets[(col as usize).min(lane_offsets.len() - 1)];
@@ -912,7 +979,7 @@ impl GraphView {
                             paint_text(ui, Rect::from_min_size(pos2(rect.left() + x_sha + 6.0, rect.top()), vec2(sha_w - 8.0, ROW_H)), c.short(), mono(11.5), p.faint);
                         }
                     } else if let Some(s) = cx.status().filter(|_| show_author) {
-                        paint_text(ui, Rect::from_min_size(pos2(rect.left() + x_author + 6.0, rect.top()), vec2(author_w - 8.0, ROW_H)), &format!("{} file(s)", s.entries.len()), prop(12.0), p.dim);
+                        paint_text(ui, Rect::from_min_size(pos2(rect.left() + x_author + 6.0, rect.top()), vec2(author_w - 8.0, ROW_H)), &plural(s.entries.len(), "file", "files"), prop(12.0), p.dim);
                     }
 
                     if resp.clicked() {
@@ -962,12 +1029,12 @@ impl GraphView {
         });
         scroll_y += out.inner.state.offset.y;
         self.last_scroll_y = scroll_y;
-        let content_h = visible.len() as f32 * ROW_H;
+        let content_h = visible.len as f32 * ROW_H;
 
         if let Some((i, mods)) = clicked_row {
-            self.on_click(i, mods, g, cx);
+            self.on_click(i, mods, g, cx, &visible);
         }
-        self.keyboard(ui, g, cx, &visible);
+        self.keyboard(ui, g, cx, &visible, area_h);
 
         // Minimap: commit density over the loaded history, with markers.
         let map = Rect::from_min_size(pos2(hdr.right() - minimap_w, area_top), vec2(minimap_w, area_h));
@@ -1041,7 +1108,7 @@ impl GraphView {
         menus::commit_menu(ui, cx, c);
     }
 
-    fn on_click(&mut self, i: usize, mods: egui::Modifiers, g: &Graph, cx: &mut Cx) {
+    fn on_click(&mut self, i: usize, mods: egui::Modifiers, g: &Graph, cx: &mut Cx, visible: &Visible) {
         let sha = g.commits[i].sha.clone();
         if sha == WIP {
             self.selected.clear();
@@ -1062,8 +1129,7 @@ impl GraphView {
             // The anchor may be gone: filtered out, or dropped by a reset or a rebase.
             match self.last_clicked.as_ref().and_then(|s| g.index.get(s)) {
                 Some(&a) => {
-                    let (lo, hi) = (a.min(i), a.max(i));
-                    self.selected = (lo..=hi).map(|k| g.commits[k].sha.clone()).filter(|s| s != WIP).collect();
+                    self.selected = visible.range(a, i).map(|k| g.commits[k].sha.clone()).filter(|s| s != WIP).collect();
                 }
                 None => self.selected = vec![sha.clone()],
             }
@@ -1074,25 +1140,37 @@ impl GraphView {
         cx.inspect(&sha);
     }
 
-    fn keyboard(&mut self, ui: &Ui, g: &Graph, cx: &mut Cx, visible: &[usize]) {
+    fn keyboard(&mut self, ui: &Ui, g: &Graph, cx: &mut Cx, visible: &Visible, area_h: f32) {
         self.menu_key = !cx.dialog_open && cx.in_front && ui.ctx().memory(|m| m.focused().is_none()) && ui.input_mut(|i| crate::keys::context_take(i, &cx.settings.key_bindings, "row_menu"));
-        if !cx.in_front || ui.ctx().memory(|m| m.focused().is_some()) || visible.is_empty() {
+        if cx.dialog_open || !cx.in_front || ui.ctx().memory(|m| m.focused().is_some()) || visible.len == 0 {
             return;
         }
         let bound = &cx.settings.key_bindings;
         let (down, up) = ui.input(|i| (i.key_pressed(egui::Key::ArrowDown) || crate::keys::context_pressed(i, bound, "graph_next"), i.key_pressed(egui::Key::ArrowUp) || crate::keys::context_pressed(i, bound, "graph_prev")));
-        if !down && !up {
+        use egui::Key;
+        let jump = ui.input_mut(|i| [Key::Home, Key::End, Key::PageUp, Key::PageDown].into_iter().find(|&key| i.consume_key(egui::Modifiers::NONE, key)));
+        if !down && !up && jump.is_none() {
             return;
         }
-        let cur = self.selected.last().and_then(|s| g.index.get(s)).and_then(|i| visible.iter().position(|v| v == i));
-        let next = match cur {
-            Some(c) if down => (c + 1).min(visible.len() - 1),
-            Some(c) => c.saturating_sub(1),
-            // The first commit, which isn't the first row with uncommitted changes:
-            // the working-changes row can't be selected.
-            None => visible.iter().position(|i| g.commits[*i].sha != WIP).unwrap_or(0),
+        let first = usize::from(g.commits[visible.row(0)].sha == WIP);
+        let last = visible.len - 1;
+        if first > last {
+            return;
+        }
+        let cur = self.selected.last().and_then(|s| g.index.get(s)).and_then(|i| visible.position(*i));
+        let page = ((area_h / ROW_H) as usize).saturating_sub(1).max(1);
+        let next = match jump {
+            Some(Key::Home) => first,
+            Some(Key::End) => last,
+            Some(Key::PageUp) => cur.unwrap_or(first).saturating_sub(page).max(first),
+            Some(Key::PageDown) => cur.unwrap_or(first).saturating_add(page).min(last),
+            _ => match cur {
+                Some(c) if down => (c + 1).min(last),
+                Some(c) => c.saturating_sub(1).max(first),
+                None => first,
+            },
         };
-        let i = visible[next];
+        let i = visible.row(next);
         if g.commits[i].sha != WIP {
             self.selected = vec![g.commits[i].sha.clone()];
             self.last_clicked = Some(g.commits[i].sha.clone());
@@ -1102,46 +1180,57 @@ impl GraphView {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn minimap(&mut self, ui: &mut Ui, map: Rect, visible: &[usize], g: &Graph, content_h: f32, scroll_y: f32, area_h: f32, cx: &Cx) {
+    fn minimap(&mut self, ui: &mut Ui, map: Rect, visible: &Visible, g: &Graph, content_h: f32, scroll_y: f32, area_h: f32, cx: &Cx) {
         let p = cx.pal;
         ui.painter().rect_filled(map, 3.0, p.panel2);
-        if visible.is_empty() {
+        if visible.len == 0 {
             return;
         }
-        let n = visible.len() as f32;
+        let n = visible.len as f32;
         let buckets = (map.height() / 2.0).max(1.0) as usize;
-        let mut counts = vec![0u32; buckets];
-        let stats = self.minimap_lines.then(|| self.stats.get()).flatten();
-        for (vi, &i) in visible.iter().enumerate() {
-            let b = ((vi as f32 / n) * buckets as f32) as usize;
-            let weight = match stats {
-                Some(s) => s.get(&g.commits[i].sha).map_or(0, |(a, d)| a + d),
-                None => 1,
-            };
-            counts[b.min(buckets - 1)] += weight;
+        // Keep semantic marks, not colours, so theme changes take effect immediately.
+        // A dense search still paints at most one mark per two screen points.
+        let filtered = visible.indices.is_some();
+        let lines = self.minimap_lines;
+        if self.density.as_ref().is_some_and(|d| d.filtered != filtered || d.lines != lines || d.bins.len() != buckets) {
+            self.density = None;
         }
-        let max = counts.iter().copied().max().unwrap_or(1).max(1) as f32;
-        for (b, c) in counts.iter().enumerate() {
-            if *c == 0 {
-                continue;
+        let density = self.density.get_or_insert_with(|| {
+            let stats = lines.then(|| self.stats.get()).flatten();
+            let mut bins = vec![(0u64, None); buckets];
+            let mut peak = 1;
+            for vi in 0..visible.len {
+                let c = &g.commits[visible.row(vi)];
+                let (count, mark) = &mut bins[vi * buckets / visible.len];
+                *count += match stats {
+                    Some(s) => s.get(&c.sha).map_or(0, |&(a, d)| u64::from(a) + u64::from(d)),
+                    None => 1,
+                };
+                peak = peak.max(*count);
+                if c.refs.iter().any(|r| r.current) {
+                    *mark = Some(Marker::Head);
+                } else if *mark != Some(Marker::Head) && self.matches.get().is_some_and(|m| m.contains(&c.sha)) {
+                    *mark = Some(Marker::Match);
+                } else if mark.is_none() {
+                    *mark = c.refs.first().map(|r| Marker::Ref(r.kind));
+                }
             }
+            Density { filtered, lines, bins, peak }
+        });
+        let heat = p.heat(0.35);
+        for (b, &(count, mark)) in density.bins.iter().enumerate() {
             let y = map.top() + b as f32 * 2.0;
-            let width = (*c as f32 / max) * (map.width() - 4.0);
-            ui.painter().rect_filled(Rect::from_min_size(pos2(map.left() + 2.0, y), vec2(width.max(1.0), 2.0)), 0.0, p.heat(0.35));
-        }
-        let mark = |vi: usize, color: Color32, ui: &Ui| {
-            let y = map.top() + (vi as f32 / n) * map.height();
-            ui.painter().line_segment([pos2(map.left(), y), pos2(map.right(), y)], Stroke::new(1.5, color));
-        };
-        for (vi, &i) in visible.iter().enumerate() {
-            let c = &g.commits[i];
-            if c.refs.iter().any(|r| r.current) {
-                mark(vi, p.accent, ui);
-            } else if self.matches.get().is_some_and(|m| m.contains(&c.sha)) {
-                mark(vi, p.warn, ui);
-            } else if let Some(r) = c.refs.first() {
-                mark(vi, ref_color(r.kind, false, p).gamma_multiply(0.8), ui);
+            if count > 0 {
+                let width = count as f32 / density.peak as f32 * (map.width() - 4.0);
+                ui.painter().rect_filled(Rect::from_min_size(pos2(map.left() + 2.0, y), vec2(width.max(1.0), 2.0)), 0.0, heat);
             }
+            let color = match mark {
+                Some(Marker::Head) => p.accent,
+                Some(Marker::Match) => p.warn,
+                Some(Marker::Ref(kind)) => ref_color(kind, false, p).gamma_multiply(0.8),
+                None => continue,
+            };
+            ui.painter().line_segment([pos2(map.left(), y), pos2(map.right(), y)], Stroke::new(1.5, color));
         }
         // Viewport indicator
         if content_h > 0.0 {
@@ -1157,7 +1246,7 @@ impl GraphView {
         if (resp.clicked() || resp.dragged())
             && let Some(pos) = resp.interact_pointer_pos() {
                 let t = ((pos.y - map.top()) / map.height()).clamp(0.0, 1.0);
-                self.scroll_to = visible.get((t * n) as usize).copied();
+                self.scroll_to = Some(visible.row(((t * n) as usize).min(visible.len - 1)));
             }
     }
 }

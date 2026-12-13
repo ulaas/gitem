@@ -101,6 +101,9 @@ pub enum Action {
     StatusBlame(String),
     Settings(Box<dyn FnOnce(&mut Settings) + Send>),
     OpenPalette,
+    OpenTabSwitcher,
+    /// Focus existing work without reopening a file or replacing its preview.
+    FocusTab { root: PathBuf, key: String },
     /// Ask where a repository is, as Ctrl+O does.
     PickFolder,
     /// Open a `gitem://` link.

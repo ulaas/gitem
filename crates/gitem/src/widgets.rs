@@ -214,6 +214,9 @@ fn row_look(ui: &mut Ui, rect: Rect, resp: Response, selected: bool, p: &Palette
     let corner = crate::theme::radius::CONTROL;
     if selected {
         ui.painter().rect_filled(rect, corner, p.selection);
+        if rect.height() > 10.0 {
+            ui.painter().vline(rect.left() + 1.5, rect.top() + 4.0..=rect.bottom() - 4.0, Stroke::new(2.5, p.accent));
+        }
     } else if resp.hovered() {
         ui.painter().rect_filled(rect, corner, p.hover);
     }
@@ -813,19 +816,22 @@ pub fn empty_state(ui: &mut Ui, title: &str, hint: &str, p: &Palette) {
     ui.vertical_centered(|ui| {
         if roomy {
             let (rect, _) = ui.allocate_exact_size(vec2(52.0, 52.0), Sense::hover());
-            ui.painter().rect(rect, 14.0, p.panel2, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, empty_glyph(title), prop(24.0), p.faint);
+            ui.painter().rect(rect, 16.0, p.accent.gamma_multiply(0.10), Stroke::new(1.0, p.accent.gamma_multiply(0.28)), egui::StrokeKind::Inside);
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, empty_glyph(title), prop(25.0), p.accent);
             ui.add_space(10.0);
         }
-        ui.label(RichText::new(title).font(crate::theme::semibold(ui.ctx(), 15.0)).color(p.dim));
+        ui.label(RichText::new(title).font(crate::theme::semibold(ui.ctx(), 16.0)).color(p.text));
         ui.add_space(4.0);
-        ui.label(RichText::new(hint).color(p.faint));
+        ui.label(RichText::new(hint).color(p.dim));
     });
 }
 
 pub fn error_box(ui: &mut Ui, msg: &str, p: &Palette) {
     let frame = egui::Frame::new().fill(p.danger.gamma_multiply(0.12)).stroke(Stroke::new(1.0, p.danger.gamma_multiply(0.6))).inner_margin(8.0).corner_radius(4.0).show(ui, |ui| {
-        ui.label(RichText::new(msg).color(p.text));
+        ui.add(egui::Label::new(RichText::new(msg).color(p.text)).selectable(true));
+        if small_button(ui, "Copy error").clicked() {
+            ui.ctx().copy_text(msg.to_string());
+        }
     });
     // Says what it is to a screen reader, and lets a test tell a view that failed
     // to load from one that loaded.

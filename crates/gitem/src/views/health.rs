@@ -43,11 +43,11 @@ impl HealthView {
         if let Some(e) = &self.health.error {
             error_box(ui, e, &p);
         }
-        let Some(h) = self.health.get().cloned() else {
+        let Some(h) = self.health.get() else {
             spinner_row(ui, "Measuring the repository...", &p);
             return;
         };
-        let (title, detail, _) = verdict(&h);
+        let (title, detail, _) = verdict(h);
         ui.heading(title);
         ui.label(RichText::new(detail).color(p.dim));
         ui.add_space(4.0);

@@ -34,7 +34,8 @@ const LONG_LINE: usize = 1_000;
 const MAX_LONG_JOBS: usize = 400;
 
 struct FileData {
-    lines: Vec<String>,
+    pointer: Option<gitem_core::lfs::Pointer>,
+    lines: std::sync::Arc<Vec<String>>,
     binary: bool,
     /// The file is too big for blame to run by itself.
     blame_skipped: bool,
@@ -85,10 +86,7 @@ pub struct FileView {
     selection_end: Option<usize>,
     loaded_key: String,
     loaded_gen: u64,
-    find: String,
-    find_open: bool,
-    find_hits: Vec<usize>,
-    find_pos: usize,
+    find: super::line_find::LineFind,
     scroll_to: Option<usize>,
     ignore_ws: bool,
     moves: bool,
@@ -170,10 +168,7 @@ impl FileView {
             selection_end: None,
             loaded_key: String::new(),
             loaded_gen: u64::MAX,
-            find: String::new(),
-            find_open: false,
-            find_hits: Vec::new(),
-            find_pos: 0,
+            find: Default::default(),
             scroll_to: None,
             ignore_ws: false,
             moves: false,
@@ -252,6 +247,9 @@ impl FileView {
                     None => repo.worktree_file(&path),
                 }
                 .map_err(|e| e.to_string())?;
+                if gitem_core::lfs::pointer(&bytes).is_some() {
+                    return Err("Git LFS pointer".into());
+                }
                 // Set when this view closes or asks again, which kills the renderer.
                 crate::svg::render(&bytes, repo.git.cancel.as_deref())
             });
@@ -261,21 +259,12 @@ impl FileView {
             self.svg_picture = None;
         }
         self.data.spawn_git(ctx, cx.repo, move |repo| -> Result<FileData, String> {
-            let empty = |binary| FileData { lines: Vec::new(), binary, blame_skipped: false, lens_rows: Vec::new(), max_chars: 0, syntax: Vec::new(), encoding: None, image: None, blame: Vec::new(), changes: HashMap::new(), deletions: HashMap::new(), newest: 0, oldest: 0, lens: Vec::new() };
+            let empty = |binary| FileData { pointer: None, lines: Default::default(), binary, blame_skipped: false, lens_rows: Vec::new(), max_chars: 0, syntax: Vec::new(), encoding: None, image: None, blame: Vec::new(), changes: HashMap::new(), deletions: HashMap::new(), newest: 0, oldest: 0, lens: Vec::new() };
             let lower = path.to_lowercase();
-            if PICTURE_TYPES.iter().any(|e| lower.ends_with(&format!(".{e}"))) {
-                let bytes = match &rev {
-                    Some(r) => repo.file_at(r, &path),
-                    None => repo.worktree_file(&path),
-                }
-                .map_err(|e| e.to_string())?;
-                // One that can't be decoded falls through to be told as binary, or shown as text.
-                if let Some(image) = Some(&bytes).filter(|b| b.len() < MAX_SHOWN_IMAGE).and_then(|b| decode_image(b)) {
-                    return Ok(FileData { image: Some(image), ..empty(true) });
-                }
-            }
-            // A huge binary doesn't need reading to be told it's one.
-            if rev.is_none() && repo.worktree_file_is_binary(&path) {
+            let picture = PICTURE_TYPES.iter().any(|e| lower.ends_with(&format!(".{e}")));
+            // Avoid loading a multi-gigabyte binary just to reject it as too large.
+            let can_preview = picture && (rev.is_some() || std::fs::metadata(repo.root.join(&path)).is_ok_and(|m| m.len() < MAX_SHOWN_IMAGE as u64));
+            if !can_preview && rev.is_none() && repo.worktree_file_is_binary(&path) {
                 return Ok(empty(true));
             }
             let bytes = match &rev {
@@ -283,6 +272,12 @@ impl FileView {
                 None => repo.worktree_file(&path),
             }
             .map_err(|e| e.to_string())?;
+            if let Some(pointer) = gitem_core::lfs::pointer(&bytes) {
+                return Ok(FileData { pointer: Some(pointer), ..empty(false) });
+            }
+            if can_preview && bytes.len() < MAX_SHOWN_IMAGE && let Some(image) = decode_image(&bytes) {
+                return Ok(FileData { image: Some(image), ..empty(true) });
+            }
             if util::is_binary(&bytes) && !util::has_utf16_bom(&bytes) {
                 return Ok(empty(true));
             }
@@ -323,7 +318,7 @@ impl FileView {
             let oldest = committed.map(|b| b.author_time).min().unwrap_or(0);
             let lens = build_lenses(&lines, &blame);
             let lens_rows = lens_rows(lines.len(), &lens);
-            Ok(FileData { lines, binary: false, blame_skipped, lens_rows, max_chars, syntax, encoding, image: None, blame, changes, deletions, newest, oldest, lens })
+            Ok(FileData { pointer: None, lines: std::sync::Arc::new(lines), binary: false, blame_skipped, lens_rows, max_chars, syntax, encoding, image: None, blame, changes, deletions, newest, oldest, lens })
         });
     }
 
@@ -331,7 +326,7 @@ impl FileView {
         let pal = cx.pal.clone();
         let code_lens = *self.code_lens.get_or_insert(cx.settings.code_lens);
         if self.data.poll() {
-            self.update_find();
+            self.find.invalidate();
         }
         // Once the file's here, which may be long ago for a link to a tab already open.
         if self.data.get().is_some()
@@ -377,6 +372,11 @@ impl FileView {
             spinner_row(ui, "Loading file and blame…", &pal);
             return;
         };
+        if let Some(pointer) = &d.pointer {
+            super::lfs::pointer_panel(ui, cx, pointer, self.rev.is_none().then_some(self.path.as_str()));
+            self.data.value = Some(d);
+            return;
+        }
         if let Some(image) = d.image.take() {
             self.picture = Some(ui.ctx().load_texture("file-view-picture", image, egui::TextureOptions::LINEAR));
         }
@@ -495,8 +495,8 @@ impl FileView {
                 }
             ui.menu_button("Compare \u{E136}", |ui| self.compare_menu(ui, cx));
             ui.menu_button("More \u{E136}", |ui| menus::file_menu(ui, cx, &self.path, self.rev.as_deref()));
-            if crate::widgets::small_button(ui, "Find").on_hover_text(crate::keys::context_label(&cx.settings.key_bindings, "find")).clicked() || ui.input(|i| crate::keys::context_pressed(i, &cx.settings.key_bindings, "find")) {
-                self.find_open = !self.find_open;
+            if crate::widgets::small_button(ui, "Find").on_hover_text(crate::keys::context_label(&cx.settings.key_bindings, "find")).clicked() {
+                self.find.toggle();
             }
             if self.data.busy() || self.nav.busy() {
                 ui.add(spinner(14.0));
@@ -511,23 +511,13 @@ impl FileView {
                 chip(ui, e, pal.warn);
             }
         });
-        if self.find_open {
-            ui.horizontal(|ui| {
-                let r = ui.add(crate::widgets::input(&mut self.find).hint_text("Find in file").desired_width(240.0));
-                if r.changed() {
-                    self.update_find();
-                }
-                if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !self.find_hits.is_empty() {
-                    self.find_pos = (self.find_pos + 1) % self.find_hits.len();
-                    self.scroll_to = Some(self.find_hits[self.find_pos]);
-                    self.current = self.scroll_to;
-                    r.request_focus();
-                }
-                ui.label(RichText::new(if self.find_hits.is_empty() { "No matches".to_string() } else { format!("{} of {}", self.find_pos + 1, self.find_hits.len()) }).color(pal.dim));
-                if crate::widgets::small_button(ui, "\u{E4F6}").clicked() {
-                    self.find_open = false;
-                }
-            });
+        let scan = self.data.get().map(|d| {
+            let lines = d.lines.clone();
+            move |pattern: &regex::Regex| lines.iter().enumerate().filter_map(|(i, l)| pattern.is_match(l).then_some(i)).collect()
+        });
+        if let Some(row) = self.find.bar(ui, cx, "Find in file", scan) {
+            self.scroll_to = Some(row);
+            self.current = Some(row);
         }
     }
 
@@ -591,21 +581,6 @@ impl FileView {
                 }
             }
         });
-    }
-
-    fn update_find(&mut self) {
-        self.find_hits.clear();
-        self.find_pos = 0;
-        let q = self.find.to_lowercase();
-        if q.is_empty() {
-            return;
-        }
-        if let Some(d) = self.data.get() {
-            self.find_hits = d.lines.iter().enumerate().filter(|(_, l)| l.to_lowercase().contains(&q)).map(|(i, _)| i).collect();
-        }
-        if let Some(&first) = self.find_hits.first() {
-            self.scroll_to = Some(first);
-        }
     }
 
     fn selected_range(&self) -> Option<(usize, usize)> {
@@ -689,10 +664,10 @@ impl FileView {
         let selected = sel.is_some_and(|(a, b)| i >= a && i <= b);
         if selected {
             ui.painter().rect_filled(rect, 0.0, pal.selection.gamma_multiply(0.7));
+        } else if let Some(active) = self.find.hit(i) {
+            ui.painter().rect_filled(rect, 0.0, pal.warn.gamma_multiply(if active { 0.32 } else { 0.16 }));
         } else if d.changes.contains_key(&i) && self.annot != Annot::None {
             ui.painter().rect_filled(rect, 0.0, pal.add_bg);
-        } else if self.find_hits.binary_search(&i).is_ok() {
-            ui.painter().rect_filled(rect, 0.0, pal.warn.gamma_multiply(0.2));
         } else if resp.hovered() {
             ui.painter().rect_filled(rect, 0.0, pal.hover.gamma_multiply(0.5));
         }

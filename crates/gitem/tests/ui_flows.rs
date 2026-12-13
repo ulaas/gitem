@@ -3321,6 +3321,24 @@ fn row_on_screen(h: &Harness<GitemApp>, label: &str) -> bool {
 }
 
 #[test]
+fn graph_navigation_skips_the_working_tree_and_reveals_both_ends() {
+    let f = Fx::new();
+    many_commits(&f, 120);
+    f.write("extra.txt", "new");
+    let mut h = harness(&f);
+    settle(&mut h);
+    pump_for_label(&mut h, "Work in progress");
+    for (key, number) in [(egui::Key::End, 0), (egui::Key::Home, 119)] {
+        h.key_press(key);
+        h.step();
+        h.step();
+        let subject = format!("commit number {number}");
+        assert!(row_on_screen(&h, &subject));
+        assert_eq!(selected_in_graph(&h), [sha_of(&f, &subject)]);
+    }
+}
+
+#[test]
 fn arrow_keys_keep_the_selected_graph_row_on_screen() {
     let f = Fx::new();
     many_commits(&f, 300);
@@ -4764,6 +4782,13 @@ fn a_long_changes_list_keeps_its_filter_and_section_buttons() {
     pump_for_any(&mut h, "many/file299.txt");
     pump_for_any(&mut h, "Unstaged (1)");
     assert!(h.query_by_label("many/file0.txt").is_none());
+    click(&mut h, "Stage matches");
+    wait_for(&mut h, "filtered file staged", || f.git(&["diff", "--cached", "--name-only"]).contains("many/file299.txt"));
+    wait_until_quiet(&mut h);
+    assert_eq!(f.git(&["diff", "--cached", "--name-only"]).lines().count(), 2);
+    click(&mut h, "Unstage matches");
+    wait_for(&mut h, "filtered file unstaged", || f.git(&["diff", "--cached", "--name-only"]).trim() == "staged.txt");
+    wait_until_quiet(&mut h);
     click(&mut h, "Stage all");
     wait_for(&mut h, "everything to be staged", || !f.git(&["status", "--porcelain"]).contains("??"));
     wait_until_quiet(&mut h);
@@ -6753,6 +6778,31 @@ fn a_reviewed_mark_goes_when_the_file_changes() {
 // ---- Recents (AS-44)
 
 #[test]
+fn welcome_pins_and_filters_repository_paths() {
+    let settings = gitem_core::settings::Settings { recent_repos: vec!["Z:/work/one".into(), "Z:/work/two".into()], ..Default::default() };
+    let ctx = egui::Context::default();
+    let mut app = GitemApp::with_settings(&ctx, settings);
+    app.git = Ok(real_git());
+    let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1200.0, 800.0)).with_max_steps(5);
+    let mut h = builder.build_ui_state(|ui, app: &mut GitemApp| app.frame(ui), app);
+    pump_for_label(&mut h, "Z:/work/two");
+    let search = h.query_all_by_role(egui::accesskit::Role::TextInput).max_by_key(|n| n.rect().left() as i32).unwrap();
+    search.focus();
+    h.step();
+    h.query_all_by_role(egui::accesskit::Role::TextInput).max_by_key(|n| n.rect().left() as i32).unwrap().type_text("WORK/TWO");
+    h.step();
+    h.step();
+    assert!(h.query_by_label("Z:/work/one").is_none());
+    click(&mut h, "Pin repository");
+    pump_for_label(&mut h, "Pinned");
+    assert_eq!(h.state().settings.pinned_repos, ["Z:/work/two"]);
+    click(&mut h, "Unpin repository");
+    h.step();
+    assert!(h.state().settings.pinned_repos.is_empty());
+    assert!(h.state().errors_showing().is_empty());
+}
+
+#[test]
 fn a_recent_repository_can_be_forgotten() {
     let settings = gitem_core::settings::Settings { recent_repos: vec!["Z:/gone/one".to_string(), "Z:/gone/two".to_string()], ..Default::default() };
     let ctx = egui::Context::default();
@@ -8344,3 +8394,133 @@ fn checking_out_a_remote_branch_with_changes_in_the_way_says_so_plainly() {
     assert!(f.git(&["stash", "list"]).is_empty());
 }
 
+
+#[test]
+fn lfs_pointer_is_read_only_in_the_editor_and_visible_in_history_and_diff() {
+    let f = Fx::new();
+    let pointer = format!("version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 1572864\n", "a".repeat(64));
+    f.write("texture.png", &pointer);
+    f.commit("asset");
+    f.write("texture.png", &pointer.replace("aaaa", "bbbb"));
+    let mut h = harness(&f);
+    settle(&mut h);
+    h.state_mut().repos[0].open_tab(Tab::Tools(Box::default()));
+    pump_for_label(&mut h, "Submodules");
+    h.state_mut().repos[0].open_tab(Tab::editor("texture.png", None, true));
+    pump_for_label(&mut h, "Git LFS pointer");
+    assert!(h.query_by_label("Reload file").is_some());
+    click(&mut h, "Open Git LFS");
+    pump_for_label(&mut h, "Check out cached");
+    h.state_mut().repos[0].open_tab(Tab::file("texture.png", Some("HEAD".into()), None));
+    h.step();
+    pump_for_label(&mut h, "Git LFS pointer");
+    assert!(h.query_by_label("Reload file").is_none());
+    h.state_mut().repos[0].open_tab(Tab::diff(DiffSource::Unstaged, Some("texture.png".into())));
+    pump_for_label(&mut h, "Stage file");
+    assert!(h.query_by_label("Open Git LFS").is_some());
+    assert!(h.query_by_label("Stage hunk").is_none());
+    assert_eq!(std::fs::read_to_string(f.root.join("texture.png")).unwrap(), pointer.replace("aaaa", "bbbb"));
+    no_errors(&h);
+}
+
+#[test]
+fn lfs_attributes_are_visible_before_staging() {
+    let f = Fx::new();
+    sample_history(&f);
+    f.write(".gitattributes", "*.blend filter=lfs\n");
+    f.write("scene.blend", "data");
+    let mut h = harness(&f);
+    settle(&mut h);
+    h.state_mut().repos[0].open_tab(Tab::changes());
+    pump_for_label(&mut h, "Git LFS  ·  1 file");
+    click(&mut h, "Git LFS  ·  1 file");
+    pump_for_label(&mut h, "Fetch objects");
+    assert!(f.git(&["diff", "--cached"]).is_empty());
+}
+
+#[test]
+fn switch_between_existing_tabs_and_find_settings_by_keyword() {
+    let f = Fx::new();
+    sample_history(&f);
+    let mut h = harness(&f);
+    settle(&mut h);
+    h.state_mut().repos[0].open_tab(Tab::changes());
+    h.state_mut().repos[0].open_tab(Tab::Settings(Box::default()));
+    pump_for_any(&mut h, "Appearance");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::F);
+    h.step();
+    h.step();
+    h.event(egui::Event::Text("minimap".into()));
+    pump_for_label(&mut h, "Editing · View");
+    h.key_press(egui::Key::Enter);
+    pump_for_any(&mut h, "Minimap");
+    let count = tab_titles(&h).len();
+    open_palette(&mut h, "~Changes");
+    h.key_press(egui::Key::Enter);
+    h.step();
+    h.step();
+    assert!(!h.state().palette_is_open());
+    assert!(matches!(h.state_mut().repos[0].dock.find_active_focused(), Some((_, Tab::Changes(_)))));
+    assert_eq!(tab_titles(&h).len(), count);
+    no_errors(&h);
+}
+
+#[test]
+fn file_find_steps_between_matches_and_rescans_for_case() {
+    let f = Fx::new();
+    f.write("note.txt", "Blue\nRed\nblue\n");
+    f.commit("note");
+    let mut h = harness(&f);
+    settle(&mut h);
+    h.state_mut().repos[0].open_tab(Tab::file("note.txt", None, None));
+    pump_for_label(&mut h, "Heatmap");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::F);
+    h.step();
+    h.step();
+    h.event(egui::Event::Text("blue".into()));
+    pump_for_label(&mut h, "1 of 2");
+    h.key_press(egui::Key::F3);
+    pump_for_label(&mut h, "2 of 2");
+    click(&mut h, "Aa");
+    pump_for_label(&mut h, "1 of 1");
+    no_errors(&h);
+}
+
+#[test]
+fn lfs_conflicts_offer_whole_objects_without_editing_the_pointer() {
+    let f = Fx::new();
+    let make = |digit: &str| format!("version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 14\n", digit.repeat(64));
+    f.write("texture.png", &make("1"));
+    f.commit("base");
+    f.git(&["switch", "-c", "side"]);
+    f.write("texture.png", &make("2"));
+    f.commit("side");
+    f.git(&["switch", "main"]);
+    f.write("texture.png", &make("3"));
+    f.commit("main");
+    assert!(!f.git.run_raw(Some(&f.root), &["merge", "side"]).unwrap().ok());
+    let staged = f.git(&["ls-files", "-u"]);
+    let mut h = harness(&f);
+    settle(&mut h);
+    h.state_mut().repos[0].open_tab(Tab::merge("texture.png"));
+    pump_for_label(&mut h, "Git LFS conflict");
+    assert!(h.query_by_label("Resolve with AI").is_none());
+    assert!(h.query_by_label("Open Git LFS").is_some());
+    assert_eq!(f.git(&["ls-files", "-u"]), staged);
+    no_errors(&h);
+}
+
+#[test]
+fn lfs_large_new_assets_defer_the_untracked_diff() {
+    let f = Fx::new();
+    sample_history(&f);
+    f.write(".gitattributes", "*.blend filter=lfs\n");
+    std::fs::File::create(f.root.join("scene.blend")).unwrap().set_len(32 * 1024 * 1024).unwrap();
+    let mut h = harness(&f);
+    settle(&mut h);
+    h.state_mut().repos[0].open_tab(Tab::diff(DiffSource::Untracked, Some("scene.blend".into())));
+    pump_for_label(&mut h, "New Git LFS file");
+    assert!(f.git.log.lock().unwrap().iter().all(|e| !e.command.contains("--no-index")));
+    assert!(h.query_by_label("Load preview anyway").is_some());
+    no_errors(&h);
+}

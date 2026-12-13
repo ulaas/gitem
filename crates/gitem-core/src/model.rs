@@ -173,7 +173,7 @@ impl FileStatus {
 }
 
 /// One entry of `git status --porcelain=v2`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StatusEntry {
     pub path: String,
     pub orig_path: Option<String>,
@@ -193,7 +193,7 @@ impl StatusEntry {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum RepoOp {
     #[default]
     None,
@@ -232,7 +232,7 @@ impl RepoOp {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Hash)]
 pub struct RepoStatus {
     pub head_sha: String,
     pub branch: Option<String>,

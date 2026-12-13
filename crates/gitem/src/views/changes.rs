@@ -116,6 +116,8 @@ pub fn forget_draft(root: &std::path::Path) {
 
 #[derive(Default)]
 pub struct ChangesView {
+    lfs: Task<gitem_core::lfs::Changes>,
+    lfs_gen: Option<u64>,
     pub message: String,
     amend: bool,
     reset_author: bool,
@@ -291,6 +293,13 @@ impl ChangesView {
             return None;
         };
         let held = st.clone();
+        self.lfs.poll();
+        if !held.entries.is_empty() && self.lfs_gen != Some(cx.data.status_gen) && !self.lfs.busy() {
+            let status = held.clone();
+            self.lfs_gen = Some(cx.data.status_gen);
+            self.lfs.value = None;
+            self.lfs.spawn_git(ui.ctx(), cx.repo, move |repo| repo.lfs_changes(&status));
+        }
         let st: &RepoStatus = &st;
         // During a merge or similar, git prepares the commit message. A squash merge does too,
         // though its only sign is a file. That file can outlive what was staged, so it counts
@@ -317,7 +326,7 @@ impl ChangesView {
     /// second copy of them. A file's diff opens in a tab, as there's no room for it here.
     pub fn details_ui(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let Some(st) = self.prepare(ui, cx) else { return };
-        self.follow_current(&st);
+        self.follow_current(&st, cx.data.status_gen);
         self.files_column(ui, cx, &st, false);
     }
 
@@ -330,7 +339,7 @@ impl ChangesView {
             let section = if st.entries.iter().any(|e| e.path == path && e.is_unstaged()) { Section::Unstaged } else { Section::Staged };
             self.pick(Current { section, path }, cx, st, beside);
         }
-        self.follow_current(st);
+        self.follow_current(st, cx.data.status_gen);
         if !beside {
             // Nowhere to show it. Its diff comes back when the pane is wide again.
             self.files_column(ui, cx, st, false);
@@ -342,7 +351,10 @@ impl ChangesView {
     }
 
     /// A file staged while it's on show moves to the other list, and its diff goes with it.
-    fn follow_current(&mut self, st: &RepoStatus) {
+    fn follow_current(&mut self, st: &RepoStatus, status_gen: u64) {
+        if self.list.as_ref().is_some_and(|list| list.key.0 == status_gen) {
+            return;
+        }
         let Some(cur) = self.current.clone() else { return };
         let Some(e) = st.entries.iter().find(|e| e.path == cur.path) else {
             self.current = None;
@@ -422,6 +434,9 @@ impl ChangesView {
             self.reveal = true;
             self.pick(next, cx, st, beside);
         }
+        if !space && !enter {
+            return menu;
+        }
         let on_current = self.current.clone().and_then(|c| st.entries.iter().find(|e| e.path == c.path).map(|e| (c.section, e)));
         if let (true, Some((section, e))) = (space, on_current) {
             match section {
@@ -471,6 +486,21 @@ impl ChangesView {
                 ui.add(crate::widgets::input(&mut self.filter).hint_text("Filter files").desired_width(f32::INFINITY));
             });
         });
+        if self.lfs_gen == Some(cx.data.status_gen)
+            && let Some(info) = self.lfs.get().filter(|i| !i.paths.is_empty())
+        {
+            let label = format!("Git LFS  ·  {}", plural(info.paths.len(), "file", "files"));
+            let response = small_button(ui, RichText::new(label).color(if info.warning.is_some() { p.warn } else { p.accent }));
+            if response.clicked() { cx.open(Tab::lfs()); }
+            response.on_hover_ui(|ui| {
+                ui.strong("Tracked by Git LFS");
+                for file in st.entries.iter().filter(|e| info.paths.contains(&e.path)).take(12) {
+                    ui.label(&file.path);
+                }
+                if info.paths.len() > 12 { ui.weak(format!("and {} more", info.paths.len() - 12)); }
+            });
+            if let Some(warning) = info.warning { ui.colored_label(p.warn, warning); }
+        }
         self.update_list(cx.data.status_gen, st, as_tree);
         let menu_key = self.keyboard(ui, cx, st, beside);
         self.batch_bar(ui, cx, st);
@@ -486,6 +516,8 @@ impl ChangesView {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 empty_state(ui, "Working tree clean", "Changes appear here as you edit files.", &p);
             });
+        } else if !self.filter.is_empty() && list.shown == [0; 3] {
+            empty_state(ui, "No matching files", "Clear the filter to see all changes.", &p);
         } else {
             ui.spacing_mut().item_spacing.y = 0.0;
             let mut area = egui::ScrollArea::vertical().id_salt("changes-list").auto_shrink([false, false]);
@@ -545,7 +577,17 @@ impl ChangesView {
             Section::Staged => "Staged",
             Section::Unstaged => "Unstaged",
         };
-        let heading = RichText::new(format!("{title} ({shown})")).font(crate::theme::semibold(ui.ctx(), 12.0)).color(p.dim);
+        let tint = match section {
+            Section::Conflicts => p.danger,
+            Section::Staged => p.good,
+            Section::Unstaged => p.warn,
+        };
+        ui.painter().rect_filled(rect, 4.0, tint.gamma_multiply(0.075));
+        let heading = RichText::new(format!("{title} ({shown})")).font(crate::theme::semibold(ui.ctx(), 12.0)).color(if shown == 0 { p.dim } else { tint });
+        let matching = || {
+            let needle = self.filter.to_lowercase();
+            st.entries.iter().filter(move |e| section.holds(e) && e.path.to_lowercase().contains(&needle))
+        };
         // The buttons take what they need first, and the title what's left: in a narrow
         // column it ends in an ellipsis rather than running under them.
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -553,7 +595,7 @@ impl ChangesView {
             Section::Conflicts => {}
             Section::Staged => {
                 if shown > 0 {
-                    if crate::widgets::small_button(ui, "Unstage all").clicked() {
+                    if crate::widgets::small_button(ui, "Unstage all").on_hover_text("Unstage all files, including any hidden by the filter").clicked() {
                         if st.op == RepoOp::None {
                             cx.run(ops::unstage_all(!st.head_sha.is_empty()));
                         } else {
@@ -562,18 +604,28 @@ impl ChangesView {
                             cx.run(ops::unstage_during_op(&paths));
                         }
                     }
-                    if crate::widgets::small_button(ui, "View all").clicked() {
-                        cx.diff(DiffSource::Staged, None);
+                    if self.filter.is_empty() {
+                        if crate::widgets::small_button(ui, "View all").clicked() {
+                            cx.diff(DiffSource::Staged, None);
+                        }
+                    } else if crate::widgets::small_button(ui, "Unstage matches").on_hover_text("Unstage only files matching the filter").clicked() {
+                        let paths: Vec<_> = matching().flat_map(paths_to_unstage).collect();
+                        cx.run(ops::unstage_paths(&paths, !st.head_sha.is_empty()));
                     }
                 }
             }
             Section::Unstaged => {
                 if shown > 0 {
-                    if crate::widgets::small_button(ui, "Stage all").clicked() {
+                    if crate::widgets::small_button(ui, "Stage all").on_hover_text("Stage all files, including any hidden by the filter").clicked() {
                         cx.run(ops::stage_all());
                     }
-                    if crate::widgets::small_button(ui, "View all").clicked() {
-                        cx.diff(DiffSource::Unstaged, None);
+                    if self.filter.is_empty() {
+                        if crate::widgets::small_button(ui, "View all").clicked() {
+                            cx.diff(DiffSource::Unstaged, None);
+                        }
+                    } else if crate::widgets::small_button(ui, "Stage matches").on_hover_text("Stage only files matching the filter").clicked() {
+                        let paths: Vec<_> = matching().map(|e| e.path.clone()).collect();
+                        cx.run(ops::stage_paths(&paths));
                     }
                     // The heading is one row of a narrow column, and these are the rare ones.
                     ui.menu_button(icon::DOTS_THREE, |ui| {
@@ -603,12 +655,15 @@ impl ChangesView {
     /// Worked out when the status, the filter or a folder changes, not on every frame: at
     /// 100,000 files that alone would be most of a frame.
     fn update_list(&mut self, status_gen: u64, st: &RepoStatus, as_tree: bool) {
-        let f = self.filter.clone();
-        let key = (status_gen, f.clone(), as_tree, self.fold_gen);
-        if self.list.as_ref().is_some_and(|l| l.key == key) {
+        if self.list.as_ref().is_some_and(|l| l.key.0 == status_gen && l.key.1 == self.filter && l.key.2 == as_tree && l.key.3 == self.fold_gen) {
             return;
         }
-        self.selected.retain(|s| st.entries.iter().any(|e| e.path == *s));
+        let f = self.filter.clone();
+        let key = (status_gen, f.clone(), as_tree, self.fold_gen);
+        if !self.selected.is_empty() {
+            let paths: HashSet<_> = st.entries.iter().map(|e| e.path.as_str()).collect();
+            self.selected.retain(|s| paths.contains(s.as_str()));
+        }
         if as_tree {
             self.update_tree(status_gen, st, &f);
         }

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.9.0 (2026-12-13)
+
+### Git LFS
+
+- See which assets are checked out, cached or missing in **Tools → Git LFS**. Search by path or object ID, fetch objects, restore cached content offline or pull a single file.
+- Choose to leave LFS placeholders in place when cloning. Changes checks tracking rules and warns when filters are unavailable. Previews of new LFS assets of 8 MiB or more wait until you request them.
+- Inspect pointer sizes and object IDs in file history and diffs. The editor keeps placeholders read-only, and the merge tool offers whole versions when pointers conflict.
+
+### Navigation and review
+
+- Pin and filter repositories on the start page. Press **Ctrl+Shift+T** to switch between tabs across open repositories, or search Settings by keyword.
+- Search files and diffs with case matching and regular expressions. Use **F3** and **Shift+F3** to move between matches.
+- Stage or unstage files matching a filter, jump to the next unresolved conflict, and filter reviews to show only unreviewed files.
+- Filter the Git console by repository or failed commands and copy commands or output from the context menu.
+
+### Interface and performance
+
+- Updated the dark theme, graph navigation and minimap, file annotations, editor toolbar and empty views.
+- Reduced repeated work when displaying large histories, diffs, merge results and pull requests. Diff refreshes keep the selected file when the list changes.
+
 ## 0.8.10 (2026-12-03)
 
 Fixed:

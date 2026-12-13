@@ -23,6 +23,7 @@ pub enum MergeSource {
 }
 
 struct Loaded {
+    lfs: [Option<gitem_core::lfs::Pointer>; 3],
     doc: MergeDoc,
     binary: bool,
     missing_ours: bool,
@@ -56,7 +57,9 @@ fn has_stage(signature: &str, stage: u8) -> bool {
 fn build_doc(git: &gitem_core::GitExe, b: Vec<u8>, o: Vec<u8>, t: Vec<u8>, signature: String, disk: Option<Vec<u8>>, empty_is_nothing: bool) -> Loaded {
     let in_repo = !signature.is_empty();
     let (missing_ours, missing_theirs) = (in_repo && !has_stage(&signature, 2), in_repo && !has_stage(&signature, 3));
-    let mut loaded = Loaded { doc: MergeDoc::default(), binary: true, missing_ours, missing_theirs, signature, fresh: None, disk: None, raw: None, disk_unreadable: false };
+    let lfs = [&b, &o, &t].map(|v| gitem_core::lfs::pointer(v));
+    let mut loaded = Loaded { lfs, doc: MergeDoc::default(), binary: true, missing_ours, missing_theirs, signature, fresh: None, disk: None, raw: None, disk_unreadable: false };
+    if loaded.lfs.iter().any(Option::is_some) { return loaded; }
     let (Some(bt), Some(ot), Some(tt)) = (exact_text(&b), exact_text(&o), exact_text(&t)) else { return loaded };
     loaded.binary = false;
     let disk_text = disk.as_deref().filter(|d| !(empty_is_nothing && d.is_empty())).and_then(exact_text);
@@ -321,7 +324,7 @@ impl MergeView {
                 return;
             }
         if loaded.binary {
-            self.structural_files(ui, cx);
+            self.structural_files(ui, cx, &loaded);
             self.doc.value = Some(loaded);
             return;
         }
@@ -364,11 +367,13 @@ impl MergeView {
     }
 
     /// Standalone mergetool on content that can't be merged as text.
-    fn structural_files(&mut self, ui: &mut Ui, cx: &mut Cx) {
+    fn structural_files(&mut self, ui: &mut Ui, cx: &mut Cx, loaded: &Loaded) {
         let pal = cx.pal.clone();
         let MergeSource::Files { local, remote, merged, .. } = &self.source else { return };
         ui.add_space(12.0);
-        ui.label(RichText::new("This file is binary or isn't UTF-8 text, so it can't be merged line by line. Choose which version to keep.").color(pal.dim));
+        if !self.lfs_sides(ui, cx, loaded) {
+            ui.label(RichText::new("This file is binary or isn't UTF-8 text, so it can't be merged line by line. Choose which version to keep.").color(pal.dim));
+        }
         ui.add_space(8.0);
         let mut picked = None;
         ui.horizontal(|ui| {
@@ -390,19 +395,34 @@ impl MergeView {
         }
     }
 
+    fn lfs_sides(&self, ui: &mut Ui, cx: &mut Cx, loaded: &Loaded) -> bool {
+        if !loaded.lfs.iter().any(Option::is_some) { return false; }
+        ui.strong("Git LFS conflict");
+        for (name, pointer) in ["Base", self.sides.0, self.sides.1].into_iter().zip(&loaded.lfs) {
+            if let Some(pointer) = pointer { super::lfs::object(ui, cx, name, pointer); }
+        }
+        ui.label("Choose a whole version to keep the object ID and size together.");
+        if matches!(self.source, MergeSource::Repo(_)) && ui.button("Open Git LFS").clicked() {
+            cx.open(Tab::lfs());
+        }
+        true
+    }
+
     /// Conflicts with no three-way text to merge: delete/modify and binary.
     fn structural(&mut self, ui: &mut Ui, cx: &mut Cx, path: &str, l: &Loaded) {
         let pal = cx.pal.clone();
         ui.add_space(12.0);
         ui.heading(path);
-        let msg = if l.binary {
-            "This file is binary or isn't UTF-8 text, so it can't be merged line by line. Choose which version to keep."
-        } else if l.missing_ours {
-            "This file was deleted on the current branch and changed on the other. Choose what to do."
-        } else {
-            "This file was changed on the current branch and deleted on the other. Choose what to do."
-        };
-        ui.label(RichText::new(msg).color(pal.dim));
+        if !self.lfs_sides(ui, cx, l) {
+            let msg = if l.binary {
+                "This file is binary or isn't UTF-8 text, so it can't be merged line by line. Choose which version to keep."
+            } else if l.missing_ours {
+                "This file was deleted on the current branch and changed on the other. Choose what to do."
+            } else {
+                "This file was changed on the current branch and deleted on the other. Choose what to do."
+            };
+            ui.label(RichText::new(msg).color(pal.dim));
+        }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             // As from the Changes list: each of these throws away what the other side did.
@@ -465,6 +485,15 @@ impl MergeView {
                 let at = self.current.map_or(0, |c| (c + 1) % indices.len());
                 self.current = Some(at);
                 self.scroll_to = Some(indices[at]);
+            }
+            if unresolved > 0 && crate::widgets::small_button(ui, "Next unresolved").clicked() {
+                let start = self.current.map_or(0, |i| i + 1);
+                if let Some(at) = (start..start + indices.len()).map(|i| i % indices.len()).find(|&i| {
+                    matches!(doc.regions[indices[i]], Region::Conflict { resolution: Resolution::Unresolved, .. })
+                }) {
+                    self.current = Some(at);
+                    self.scroll_to = Some(indices[at]);
+                }
             }
             ui.separator();
             if crate::widgets::small_button(ui, format!("All {}", self.sides.0)).on_hover_text(format!("Take {} for every conflict still open in this file. Nothing is written until you save.", self.sides.0)).clicked() {
@@ -540,7 +569,7 @@ impl MergeView {
 
     /// With this file done: on to the next one, or on with what was going on.
     fn after_resolved(&self, ui: &mut Ui, cx: &mut Cx) {
-        let Some(st) = cx.status().cloned() else { return };
+        let Some(st) = cx.data.status.get().cloned() else { return };
         ui.add_space(6.0);
         let left: Vec<String> = st.conflicts().map(|e| e.path.clone()).collect();
         if let Some(next) = left.first() {
@@ -631,7 +660,7 @@ impl MergeView {
             let widest = doc.regions.iter().map(|r| match r {
                 Region::Stable(l) => longest(l),
                 Region::Auto { lines, base, .. } | Region::Same { lines, base } => longest(lines).max(longest(base)),
-                Region::Conflict { base, ours, theirs, resolution } => longest(base).max(longest(ours)).max(longest(theirs)).max(longest(&resolved_lines(base, ours, theirs, resolution))),
+                Region::Conflict { base, ours, theirs, resolution } => longest(base).max(longest(ours)).max(longest(theirs)).max(if let Resolution::Custom(lines) = resolution { longest(lines) } else { 0 }),
             });
             self.widest = (key, widest.max().unwrap_or(0));
         }
@@ -732,7 +761,7 @@ impl MergeView {
             }
             Region::Auto { lines, base, .. } | Region::Same { lines, base } => row_h * lines.len().max(base.len()).max(1) as f32,
             Region::Conflict { base, ours, theirs, resolution } => {
-                let result = resolved_lines(base, ours, theirs, resolution).len();
+                let result: usize = resolved_parts(base, ours, theirs, resolution).iter().map(|s| s.len()).sum();
                 let mut n = ours.len().max(theirs.len()).max(result).max(1);
                 if self.show_base {
                     n = n.max(base.len());
@@ -852,7 +881,7 @@ impl MergeView {
                     set(Resolution::Base);
                 }
                 if crate::widgets::small_button(c, "Edit").clicked() {
-                    let cur = plain_text(&resolved_lines(base, ours, theirs, resolution));
+                    let cur = resolved_parts(base, ours, theirs, resolution).into_iter().filter(|part| !part.is_empty()).map(plain_text).collect::<Vec<_>>().join("\n");
                     self.editing = Some((i, cur));
                 }
                 if !unresolved && crate::widgets::small_button(c, "Undo").clicked() {
@@ -881,7 +910,11 @@ impl MergeView {
                     ui.painter().text(rp.center(), egui::Align2::CENTER_CENTER, "Choose a resolution above", prop(12.0), pal.warn);
                 } else {
                     ui.painter().rect_filled(rp, 0.0, pal.good.gamma_multiply(0.08));
-                    lines_at(ui, rp, &resolved_lines(base, ours, theirs, resolution), row_h, font, pal.text, self.text_x);
+                    let mut area = rp;
+                    for part in resolved_parts(base, ours, theirs, resolution) {
+                        lines_at(ui, area, part, row_h, font, pal.text, self.text_x);
+                        area.min.y += part.len() as f32 * row_h;
+                    }
                 }
                 let _ = cx;
             }
@@ -906,14 +939,15 @@ fn lines_at(ui: &Ui, pane: Rect, lines: &[String], row_h: f32, font: f32, color:
     }
 }
 
-fn resolved_lines(base: &[String], ours: &[String], theirs: &[String], res: &Resolution) -> Vec<String> {
+/// Borrow both halves of a combined resolution for layout and drawing.
+fn resolved_parts<'a>(base: &'a [String], ours: &'a [String], theirs: &'a [String], res: &'a Resolution) -> [&'a [String]; 2] {
     match res {
-        Resolution::Unresolved => Vec::new(),
-        Resolution::Ours => ours.to_vec(),
-        Resolution::Theirs => theirs.to_vec(),
-        Resolution::OursThenTheirs => [ours, theirs].concat(),
-        Resolution::TheirsThenOurs => [theirs, ours].concat(),
-        Resolution::Base => base.to_vec(),
-        Resolution::Custom(c) => c.clone(),
+        Resolution::Unresolved => [&[], &[]],
+        Resolution::Ours => [ours, &[]],
+        Resolution::Theirs => [theirs, &[]],
+        Resolution::OursThenTheirs => [ours, theirs],
+        Resolution::TheirsThenOurs => [theirs, ours],
+        Resolution::Base => [base, &[]],
+        Resolution::Custom(c) => [c, &[]],
     }
 }

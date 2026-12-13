@@ -21,7 +21,7 @@ const NAV_WIDTH: f32 = 176.0;
 const CONTENT_WIDTH: f32 = 720.0;
 const ZOOMS: [(f32, &str); 7] = [(0.75, "75%"), (0.9, "90%"), (1.0, "100%"), (1.1, "110%"), (1.25, "125%"), (1.5, "150%"), (2.0, "200%")];
 
-#[derive(PartialEq, Clone, Copy, Default)]
+#[derive(Debug, PartialEq, Clone, Copy, Default, Hash)]
 enum Page {
     #[default]
     Appearance,
@@ -81,9 +81,67 @@ impl Page {
     }
 }
 
+// Search labels and synonyms only. Saved values and credentials never enter the index.
+type Topic = (Page, &'static str, &'static str);
+const TOPICS: &[Topic] = &[
+    (Page::Appearance, "Theme", "dark light colors palette"),
+    (Page::Appearance, "Accent color", "custom colour"),
+    (Page::Appearance, "Text and size", "zoom scale font system diff colour blind reduce motion views rail language details graph experimental"),
+    (Page::Appearance, "Commits", "relative dates avatars gravatar"),
+    (Page::Git, "Git executable", "version path install"),
+    (Page::Git, "External editor", "program path open files"),
+    (Page::Git, "Files", "preferences reset import export settings file"),
+    (Page::Workflow, "Sync", "pull push fetch automatically prune stash submodules notification taskbar status bar pull request"),
+    (Page::Workflow, "Commits", "sign gpg signed-off-by stage graph start work"),
+    (Page::Workflow, "Branch model", "main develop feature release hotfix tag prefix"),
+    (Page::Workflow, "Keyboard", "shortcuts keys bindings command"),
+    (Page::Workflow, "Keyboard, in a view", "shortcuts bindings keys editor graph diff"),
+    (Page::Workflow, "Launching", "single one window"),
+    (Page::Workflow, "Updates", "version check url"),
+    (Page::Workflow, "Safety and speed", "destructive confirmation maintenance graph page size"),
+    (Page::Editor, "IDE mode", "files tree"),
+    (Page::Editor, "Indentation", "spaces tabs guides whitespace"),
+    (Page::Editor, "View", "editor word wrap minimap"),
+    (Page::Editor, "Saving", "trim auto save switch window"),
+    (Page::Editor, "Find in files", "search exclude largest size threads parallel"),
+    (Page::Blame, "In the editor", "inline lens recent changes symbols"),
+    (Page::Blame, "Format", "status bar line author time"),
+    (Page::Hosting, "Self-hosted servers", "gitlab gitea github bitbucket api custom host certificate authorities ca"),
+    (Page::Hosting, "Autolinks", "link prefix commit messages urls"),
+    (Page::Trackers, "Jira", "account email search query token"),
+    (Page::Trackers, "Linear", "api key assigned issues"),
+    (Page::Trackers, "Trello", "cards credential"),
+    (Page::Ai, "Provider", "model service api url key connection test"),
+    (Page::Ai, "Instructions", "reviews conflict resolution commit messages"),
+    (Page::Agents, "Worktree commands", "agent command task"),
+    (Page::Agents, "Your own tools", "terminal diff merge"),
+    (Page::Agents, "MCP server", "claude code"),
+    #[cfg(windows)]
+    (Page::Agents, "Explorer", "open in gitem"),
+    #[cfg(windows)]
+    (Page::Agents, "gitem:// links", "link handler"),
+];
+
+fn topics(query: &str) -> impl Iterator<Item = &'static Topic> {
+    let q = query.to_lowercase();
+    TOPICS.iter().filter(move |(page, title, keywords)| {
+        let text = format!("{} {title} {keywords}", page.name()).to_lowercase();
+        q.split_whitespace().all(|word| text.contains(word))
+    })
+}
+
+#[test]
+fn settings_search_combines_terms_across_section_and_keywords() {
+    assert!(topics("graph SIZE").any(|(p, t, _)| *p == Page::Workflow && *t == "Safety and speed"));
+    assert_eq!(topics("editor minimap").next().unwrap().1, "View");
+    assert!(topics("unknown-option").next().is_none());
+}
+
 #[derive(Default)]
 pub struct SettingsView {
     page: Page,
+    search: String,
+    jump: Option<&'static str>,
     ai_test: Task<String>,
     git_version: Option<String>,
     editors: Task<Vec<Editor>>,
@@ -191,7 +249,13 @@ impl<'a> Group<'a> {
 /// A titled card of rows.
 fn group(ui: &mut Ui, title: &str, p: &Palette, body: impl FnOnce(&mut Group)) {
     ui.add_space(16.0);
-    ui.label(RichText::new(title).size(13.0).strong().color(p.dim));
+    let jump = ui.id().with("jump");
+    let target = ui.data(|d| d.get_temp::<&'static str>(jump)) == Some(title);
+    let header = ui.label(RichText::new(title).font(crate::theme::semibold(ui.ctx(), 14.0)).color(if target { p.accent } else { p.text }));
+    if target {
+        ui.data_mut(|d| d.remove::<&'static str>(jump));
+        ui.scroll_to_rect_animation(header.rect.expand(6.0), Some(Align::Min), egui::style::ScrollAnimation::none());
+    }
     ui.add_space(5.0);
     egui::Frame::new().fill(p.panel2).stroke(Stroke::new(1.0, p.border)).corner_radius(8).inner_margin(egui::Margin::symmetric(14, 2)).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
@@ -359,17 +423,20 @@ impl SettingsView {
         // A fresh copy each frame: one kept for the tab's lifetime would overwrite everything
         // changed elsewhere since it was taken, as soon as anything here was edited.
         let mut s = cx.settings.clone();
-        let before = serde_json::to_string(&s).unwrap_or_default();
+        let find = cx.in_front && !cx.dialog_open && ui.input(|i| crate::keys::context_pressed(i, &cx.settings.key_bindings, "find"));
 
-        egui::Panel::left("settings-nav").resizable(false).exact_size(NAV_WIDTH).frame(egui::Frame::new().fill(p.bg).inner_margin(egui::Margin::symmetric(8, 10))).show(ui, |ui| self.nav(ui, &p));
+        egui::Panel::left("settings-nav").resizable(false).exact_size(NAV_WIDTH).frame(egui::Frame::new().fill(p.bg).inner_margin(egui::Margin::symmetric(8, 10))).show(ui, |ui| self.nav(ui, &p, find));
 
         egui::CentralPanel::no_frame().show(ui, |ui| {
-            egui::ScrollArea::vertical().id_salt("settings").auto_shrink([false, false]).show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt(("settings", self.page)).auto_shrink([false, false]).show(ui, |ui| {
                 egui::Frame::new().inner_margin(egui::Margin { left: 24, right: 24, top: 18, bottom: 24 }).show(ui, |ui| {
                     ui.set_max_width(CONTENT_WIDTH.min(ui.available_width()));
                     ui.label(RichText::new(self.page.name()).size(20.0).strong());
                     ui.add_space(2.0);
                     ui.add(egui::Label::new(RichText::new(self.page.intro()).color(p.dim)).wrap());
+                    if let Some(title) = self.jump.take() {
+                        ui.data_mut(|d| d.insert_temp(ui.id().with("jump"), title));
+                    }
                     match self.page {
                         Page::Appearance => self.appearance(ui, &mut s, &p),
                         Page::Git => self.git(ui, cx, &mut s, &p),
@@ -385,14 +452,48 @@ impl SettingsView {
             });
         });
 
-        if serde_json::to_string(&s).unwrap_or_default() != before {
-            let c = s.clone();
-            cx.out.push(Action::Settings(Box::new(move |t| *t = c)));
+        if &s != cx.settings {
+            cx.out.push(Action::Settings(Box::new(move |t| *t = s)));
         }
     }
 
-    fn nav(&mut self, ui: &mut Ui, p: &Palette) {
+    fn nav(&mut self, ui: &mut Ui, p: &Palette, find: bool) {
+        let search = ui.add(input(&mut self.search).hint_text("Find a setting").desired_width(f32::INFINITY));
+        if find {
+            search.request_focus();
+        }
+        let enter = search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        ui.add_space(6.0);
         ui.spacing_mut().item_spacing.y = 2.0;
+        egui::ScrollArea::vertical().id_salt("settings-pages").auto_shrink([false, true]).show(ui, |ui| {
+            if self.search.trim().is_empty() {
+                self.pages(ui, p);
+                return;
+            }
+            let mut matched = false;
+            let results = topics(&self.search).collect::<Vec<_>>();
+            for &(page, title, _) in results {
+                let label = format!("{} · {title}", page.name());
+                if ui.add(egui::Button::selectable(false, label).wrap()).clicked() || enter && !matched {
+                    self.page = page;
+                    self.jump = Some(title);
+                    self.search.clear();
+                    return;
+                }
+                matched = true;
+            }
+            if !matched {
+                ui.label(RichText::new("No matching settings").color(p.dim));
+            }
+        });
+        if ui.available_height() > 34.0 {
+            ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+                ui.add(egui::Label::new(RichText::new("Changes save automatically.").size(11.5).color(p.faint)).wrap());
+            });
+        }
+    }
+
+    fn pages(&mut self, ui: &mut Ui, p: &Palette) {
         for page in Page::ALL {
             let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
             resp.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, self.page == page, page.name()));
@@ -409,9 +510,6 @@ impl SettingsView {
                 self.page = page;
             }
         }
-        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            ui.add(egui::Label::new(RichText::new("Changes save automatically.").size(11.5).color(p.faint)).wrap());
-        });
     }
 
     fn appearance(&mut self, ui: &mut Ui, s: &mut Settings, p: &Palette) {

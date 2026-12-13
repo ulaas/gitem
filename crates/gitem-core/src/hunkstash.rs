@@ -31,6 +31,9 @@ pub fn why_not(f: &FileDiff, staged: &[String]) -> Option<&'static str> {
     if staged.iter().any(|s| s == path || *s == f.old_path) {
         return Some("It has staged changes too. Unstage them first, or stash what's staged.");
     }
+    if crate::lfs::diff_pointers(f).iter().any(Option::is_some) {
+        return Some("This is a Git LFS pointer. Stash the whole file to keep its object reference intact.");
+    }
     if f.is_binary || f.hunks.is_empty() {
         return Some("It has no hunks: stash the whole file instead.");
     }

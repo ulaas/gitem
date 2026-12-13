@@ -23,7 +23,7 @@ pub struct PullRequestView {
     /// Who you are on this host, as far as Launchpad found out.
     me: String,
     page: Page,
-    details: Task<PrDetails>,
+    details: Task<std::sync::Arc<PrDetails>>,
     /// The `forge_gen` of what's loaded, and whether anything has been asked for yet.
     loaded_for: Option<u64>,
     selected_file: usize,
@@ -101,7 +101,7 @@ impl PullRequestView {
         if self.loaded_for != Some(cx.data.forge_gen) {
             self.loaded_for = Some(cx.data.forge_gen);
             let (g, r, n) = (cx.repo.git.clone(), repo.clone(), self.pr.number);
-            self.details.spawn(ui.ctx(), move || -> Result<PrDetails, String> { resolve_client(&g, &r)?.pr_details(n).map_err(|e| e.to_string()) });
+            self.details.spawn(ui.ctx(), move || -> Result<_, String> { resolve_client(&g, &r)?.pr_details(n).map(std::sync::Arc::new).map_err(|e| e.to_string()) });
         }
         ui.horizontal(|ui| {
             // The title leads the page, a size up from everything under it.
@@ -124,7 +124,7 @@ impl PullRequestView {
         if let Some(e) = &self.details.error {
             error_box(ui, e, &p);
         }
-        for why in self.details.get().map(|d| d.problems.clone()).unwrap_or_default() {
+        for why in self.details.get().into_iter().flat_map(|d| &d.problems) {
             ui.colored_label(p.warn, why);
         }
         match self.page {

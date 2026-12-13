@@ -108,7 +108,7 @@ impl ThemeChoice {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Settings {
     pub git_path: String,
@@ -158,6 +158,7 @@ pub struct Settings {
     /// Dock layouts saved under a name, for any repository.
     pub dock_layouts: std::collections::BTreeMap<String, String>,
     pub recent_repos: Vec<String>,
+    pub pinned_repos: Vec<String>,
     pub open_repos: Vec<String>,
     pub workspaces: Vec<Workspace>,
     pub autolinks: Vec<Autolink>,
@@ -299,6 +300,7 @@ impl Settings {
         let c = self.clone();
         Self {
             recent_repos: c.recent_repos,
+            pinned_repos: c.pinned_repos,
             open_repos: c.open_repos,
             workspaces: c.workspaces,
             favorite_branches: c.favorite_branches,
@@ -347,6 +349,7 @@ impl Default for Settings {
             branch_compare: std::collections::HashMap::new(),
             dock_layouts: std::collections::BTreeMap::new(),
             recent_repos: Vec::new(),
+            pinned_repos: Vec::new(),
             open_repos: Vec::new(),
             workspaces: Vec::new(),
             autolinks: Vec::new(),
@@ -483,6 +486,7 @@ impl Settings {
     pub fn import_from(&mut self, path: &std::path::Path) -> Result<(), String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
         let mut new: Settings = serde_json::from_str(&text).map_err(|e| format!("{} isn't a gitem settings file: {e}", path.display()))?;
+        new.pinned_repos = std::mem::take(&mut self.pinned_repos);
         new.recent_repos = std::mem::take(&mut self.recent_repos);
         new.open_repos = std::mem::take(&mut self.open_repos);
         new.session_tabs = std::mem::take(&mut self.session_tabs);
@@ -575,6 +579,24 @@ impl Settings {
         Ok(note)
     }
 
+    /// Pins survive recency eviction without changing the order used by other views.
+    pub fn repository_shortcuts(&self) -> impl Iterator<Item = &String> {
+        self.pinned_repos.iter().chain(self.recent_repos.iter().filter(|r| !self.pinned_repos.contains(r)))
+    }
+
+    pub fn set_pinned(&mut self, path: String, pinned: bool) {
+        if pinned {
+            if !self.pinned_repos.contains(&path) {
+                self.pinned_repos.push(path);
+            }
+        } else {
+            self.pinned_repos.retain(|r| r != &path);
+            if !self.recent_repos.contains(&path) {
+                self.touch_recent(&path);
+            }
+        }
+    }
+
     pub fn touch_recent(&mut self, path: &str) {
         self.recent_repos.retain(|r| r != path);
         self.recent_repos.insert(0, path.to_string());
@@ -665,6 +687,20 @@ mod tests {
         let s: Settings = serde_json::from_str(r#"{"theme":"Light","no_such_field":1}"#).unwrap();
         assert_eq!(s.theme, ThemeChoice::Light);
         assert!(s.inline_blame);
+    }
+
+    #[test]
+    fn pinned_repositories_survive_eviction_and_preference_reset() {
+        let mut s = Settings::default();
+        s.set_pinned("project".into(), true);
+        s.touch_recent("project");
+        assert_eq!(s.repository_shortcuts().count(), 1);
+        for i in 0..35 {
+            s.touch_recent(&i.to_string());
+        }
+        let reset = s.with_default_preferences();
+        assert_eq!(reset.repository_shortcuts().next().unwrap(), "project");
+        assert_eq!(reset.repository_shortcuts().count(), 31);
     }
 
     #[test]

@@ -146,6 +146,7 @@ pub struct RepoTab {
     sidebar: Sidebar,
     show_sidebar: bool,
     show_rail: bool,
+    before_zen: Option<(bool, bool, bool)>,
     queue: VecDeque<Queued>,
     running: Option<Running>,
     /// When the last one was asked for, whether or not it's still in the queue.
@@ -263,6 +264,7 @@ impl RepoTab {
             sidebar: Sidebar::default(),
             show_sidebar: true,
             show_rail: true,
+            before_zen: None,
             queue: VecDeque::new(),
             running: None,
             last_asked: None,
@@ -673,6 +675,7 @@ const POLL_WITHOUT_WATCHER: Duration = Duration::from_secs(5);
 /// A way out of a failed command, when its message is one people often meet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorFix {
+    Lfs,
     SetUpstream,
     PullOptions,
     /// Both sides have commits and nothing says how to join them.
@@ -689,6 +692,7 @@ pub enum ErrorFix {
 impl ErrorFix {
     fn label(self) -> &'static str {
         match self {
+            ErrorFix::Lfs => "Open Git LFS",
             ErrorFix::SetUpstream => "Set upstream…",
             ErrorFix::PullOptions => "Pull options…",
             ErrorFix::Reconcile => "Merge or rebase…",
@@ -704,6 +708,9 @@ impl ErrorFix {
 /// Plain words for what git said, and what to do about it. The whole message stays available
 /// behind this. Based on git's C-locale messages, which is what gitem makes it print.
 pub fn explain_error(text: &str) -> Option<(&'static str, ErrorFix)> {
+    if gitem_core::lfs::is_lfs_error(text) {
+        return Some(("Check that Git LFS is installed and configured. For missing objects, check remote access and fetch the files before retrying.", ErrorFix::Lfs));
+    }
     let has = |s: &str| text.contains(s);
     if has("No API key for") {
         return Some(("This needs an AI provider with a key, which isn't set up yet.", ErrorFix::AiSettings));
@@ -915,6 +922,10 @@ impl TabViewer for Viewer<'_> {
         if ui.button("Close to the right").clicked() {
             op = Some(DockOp::CloseMany(Closing::ToTheRight));
         }
+        if ui.button("Switch Open Tabs").on_hover_text(crate::keys::chord_label(&self.cx.settings.key_bindings, "switch_tabs")).clicked() {
+            self.cx.out.push(Action::OpenTabSwitcher);
+            ui.close();
+        }
         if ui.button("Close all in this pane").clicked() {
             op = Some(DockOp::CloseMany(Closing::All));
         }
@@ -995,24 +1006,27 @@ pub fn about_copy_text(facts: &[(&'static str, String)]) -> String {
 /// A repository opened before: its folder's name, then where that is. It answers to the path
 /// as it was saved, which is what opening it takes.
 fn recent_row(ui: &mut Ui, width: f32, path: &str, p: &Palette) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 30.0), Sense::click());
+    use crate::widgets::{middle_elided, paint_text, prop, shown_path};
+    use egui::{Rect, pos2, vec2};
+
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 50.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Link, true, path));
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    if resp.hovered() || resp.has_focus() {
-        ui.painter().rect_filled(rect, theme::radius::ROW, p.hover);
+    if !ui.is_rect_visible(rect) {
+        return resp;
     }
+    let shown = shown_path(path);
+    let name = shown.trim_end_matches('/').rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or(&shown);
+    let tint = theme::readable(p.person(path), p.text, p.panel, 4.5);
+    let square = Rect::from_center_size(pos2(rect.left() + 24.0, rect.center().y), vec2(32.0, 32.0));
+    ui.painter().rect_filled(rect, 7.0, if resp.hovered() || resp.has_focus() { p.hover } else { p.panel });
+    ui.painter().rect_filled(square, 7.0, tint.gamma_multiply(0.13));
+    ui.painter().text(square.center(), Align2::CENTER_CENTER, chrome::icon::FOLDER, prop(18.0), tint);
+    let line = |y| Rect::from_min_size(rect.min + vec2(50.0, y), vec2(width - 58.0, 18.0));
+    paint_text(ui, line(7.0), name, theme::semibold(ui.ctx(), 14.0), p.text);
+    let path = middle_elided(&shown, ((width - 58.0) / 6.6) as usize);
+    paint_text(ui, line(25.0), &path, prop(11.5), p.dim);
     crate::widgets::focus_ring(ui, &resp, p);
-    let shown = crate::widgets::shown_path(path);
-    let shown = shown.trim_end_matches('/');
-    let name = shown.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or(shown);
-    ui.painter().text(egui::pos2(rect.left() + 18.0, rect.center().y), Align2::CENTER_CENTER, chrome::icon::FOLDER, crate::widgets::prop(15.0), p.accent);
-    let name_w = ui.painter().layout_no_wrap(name.to_string(), crate::widgets::prop(13.0), p.text).size().x.min(width * 0.45);
-    let x = rect.left() + 36.0;
-    crate::widgets::paint_text(ui, egui::Rect::from_min_max(egui::pos2(x, rect.top()), egui::pos2(x + name_w + 2.0, rect.bottom())), name, crate::widgets::prop(13.0), p.text);
-    let rest = egui::Rect::from_min_max(egui::pos2(x + name_w + 12.0, rect.top()), egui::pos2(rect.right() - 10.0, rect.bottom()));
-    if rest.width() > 40.0 {
-        crate::widgets::paint_text(ui, rest, shown, crate::widgets::prop(11.5), p.faint);
-    }
     resp
 }
 
@@ -1152,6 +1166,7 @@ pub struct GitemApp {
     /// egui's zoom as last seen, to tell its own Ctrl+Plus from ours still waiting to apply.
     seen_zoom: Option<f32>,
     open_path: String,
+    recent_filter: String,
     settings_dirty: bool,
     /// Looking for repositories in a folder, and what was found.
     repo_scan: Option<RepoScan>,
@@ -1336,6 +1351,7 @@ impl GitemApp {
             fonts_system: Some(false),
             seen_zoom: None,
             open_path: String::new(),
+            recent_filter: String::new(),
             settings_dirty: false,
             repo_scan: None,
             ca_file_applied: String::new(),
@@ -2370,16 +2386,32 @@ impl GitemApp {
                 }
             }
             Action::OpenPalette => self.palette = Some(PaletteState::new()),
+            Action::OpenTabSwitcher => self.open_palette_with("~"),
+            Action::FocusTab { root, key } => {
+                if let Some((i, r)) = self.repos.iter_mut().enumerate().find(|(_, r)| r.repo.root == root) {
+                    if r.zoom.as_ref().is_some_and(|z| z.full.find_tab_from(|t| t.key() == key).is_some()) {
+                        r.toggle_zoom(None);
+                    }
+                    if let Some(path) = r.dock.find_tab_from(|t| t.key() == key) {
+                        let _ = r.dock.set_active_tab(path);
+                        r.dock.set_focused_node_and_surface(NodePath { surface: path.surface, node: path.node });
+                        self.active = i;
+                    }
+                }
+            }
             Action::PickFolder => crate::widgets::pick(&mut self.folder_pick, ctx, rfd::FileDialog::new(), true),
             Action::GraphFocus(name) | Action::GraphHide(name) if self.repos.is_empty() => drop(name),
             Action::GraphFocus(name) => self.with_graph(|g| g.focus_ref(&name)),
             Action::GraphHide(name) => self.with_graph(|g| g.hide_ref(&name)),
             Action::ToggleZen => {
                 if let Some(r) = self.repos.get_mut(self.active) {
-                    let on = !(r.show_sidebar || r.show_inspect);
-                    r.show_sidebar = on;
-                    r.show_rail = on;
-                    r.show_inspect = on;
+                    r.peek = None;
+                    if let Some(panels) = r.before_zen.take() {
+                        (r.show_sidebar, r.show_rail, r.show_inspect) = panels;
+                    } else {
+                        r.before_zen = Some((r.show_sidebar, r.show_rail, r.show_inspect));
+                        (r.show_sidebar, r.show_rail, r.show_inspect) = (false, false, false);
+                    }
                 }
             }
             Action::OpenTerminal(dir, command) => open_terminal(&dir, command.as_deref(), &self.settings.terminal, &mut self.errors),
@@ -2757,10 +2789,10 @@ impl GitemApp {
             out.push(Action::Form(forms::scan_form()));
             ui.close();
         }
-        if !self.settings.recent_repos.is_empty() {
+        if self.settings.repository_shortcuts().next().is_some() {
             ui.separator();
             ui.label(RichText::new("Recent").small().color(self.pal.faint));
-            for r in self.settings.recent_repos.clone().iter().take(12) {
+            for r in self.settings.repository_shortcuts().take(12) {
                 ui.horizontal(|ui| {
                     if ui.button(r.as_str()).clicked() {
                         out.push(Action::OpenRepo(r.into()));
@@ -2777,17 +2809,33 @@ impl GitemApp {
     fn welcome(&mut self, ui: &mut Ui, out: &mut Vec<Action>) {
         let p = self.pal.clone();
         egui::ScrollArea::vertical().id_salt("welcome").auto_shrink([false, false]).show(ui, |ui| {
-            // One column in the middle of the page, with everything in it starting at its left
-            // edge: the name, what can be done, and where you've been.
-            let width = (ui.available_width() - 32.0).clamp(240.0, 580.0);
+            let recent = self.git.is_ok() && self.settings.repository_shortcuts().next().is_some();
+            let wide = recent && ui.available_width() >= 860.0;
+            let width = (ui.available_width() - 44.0).clamp(240.0, if wide { 980.0 } else { 600.0 });
             let side = ((ui.available_width() - width) / 2.0).max(0.0);
-            ui.add_space((ui.available_height() * 0.11).clamp(18.0, 96.0));
+            ui.add_space((ui.available_height() * 0.14).clamp(18.0, 122.0));
             ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
                 ui.add_space(side);
+                let left = if wide { width * 0.43 } else { width };
                 ui.vertical(|ui| {
-                    ui.set_width(width);
-                    self.welcome_column(ui, width, out, &p);
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    ui.set_width(left);
+                    self.welcome_column(ui, left, out, &p);
+                    if recent && !wide {
+                        ui.add_space(24.0);
+                        self.repository_list(ui, left, out, &p);
+                    }
                 });
+                if wide {
+                    ui.add_space(40.0);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        let right = width - left - 40.0;
+                        ui.set_width(right);
+                        self.repository_list(ui, right, out, &p);
+                    });
+                }
             });
             ui.add_space(24.0);
         });
@@ -2802,7 +2850,7 @@ impl GitemApp {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 ui.add_space(4.0);
                 ui.label(RichText::new("gitem").font(theme::semibold(ui.ctx(), 28.0)).color(p.text));
-                ui.label(RichText::new("A Git client. Open a repository, clone one, or start a new one.").color(p.dim));
+                ui.label(RichText::new("Open a project or start a new repository.").color(p.dim));
             });
         });
         ui.add_space(20.0);
@@ -2826,10 +2874,10 @@ impl GitemApp {
         let per_row = if width >= 440.0 { 2 } else { 1 };
         let tile_w = ((width - gap * (per_row - 1) as f32) / per_row as f32).floor();
         let tiles = [
-            (chrome::icon::DOWNLOAD_SIMPLE, "Clone…", "Bring a repository here from its address"),
-            (chrome::icon::FOLDER_OPEN, "Open folder…", "A repository already on this computer"),
+            (chrome::icon::DOWNLOAD_SIMPLE, "Clone…", "Copy a remote repository"),
+            (chrome::icon::FOLDER_OPEN, "Open folder…", "Browse local repositories"),
             (chrome::icon::PLUS, "Initialize…", "Start a new repository in a folder"),
-            (chrome::icon::MAGNIFYING_GLASS, "Scan for repositories…", "Find the repositories in a folder, and open the ones you want"),
+            (chrome::icon::MAGNIFYING_GLASS, "Scan for repositories…", "Find projects in a folder"),
         ];
         let mut clicked = None;
         for (r, row) in tiles.chunks(per_row).enumerate() {
@@ -2851,26 +2899,9 @@ impl GitemApp {
             _ => {}
         }
         ui.add_space(4.0);
-        let r = ui.add(crate::widgets::input(&mut self.open_path).hint_text("Or type a path and press Enter, or drop a folder here").desired_width(f32::INFINITY));
+        let r = ui.add(crate::widgets::input(&mut self.open_path).hint_text("Enter a path or drop a folder here").desired_width(f32::INFINITY));
         if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !self.open_path.trim().is_empty() {
             out.push(Action::OpenRepo(self.open_path.trim().into()));
-        }
-        if !self.settings.recent_repos.is_empty() {
-            ui.add_space(22.0);
-            ui.label(RichText::new("Recent").font(theme::semibold(ui.ctx(), 13.0)).color(p.dim));
-            ui.add_space(2.0);
-            for r in self.settings.recent_repos.clone().iter().take(12) {
-                let row = recent_row(ui, width, r, p).on_hover_text("Right-click to remove it from this list");
-                if row.clicked() {
-                    out.push(Action::OpenRepo(r.into()));
-                }
-                row.context_menu(|ui| {
-                    if ui.button("Remove from this list").on_hover_text("The folder isn't touched.").clicked() {
-                        out.push(forget_recent(r));
-                        ui.close();
-                    }
-                });
-            }
         }
         ui.add_space(18.0);
         let (line, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), Sense::hover());
@@ -2883,7 +2914,9 @@ impl GitemApp {
             if ui.button("Credentials").on_hover_text("Saved tokens and SSH keys").clicked() {
                 out.push(Action::OpenTab(Tab::Credentials(Box::default())));
             }
-            ui.add_space(8.0);
+        });
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 5.0;
             crate::widgets::key_caps(ui, "Ctrl+P", p);
             ui.label(RichText::new("finds any command").small().color(p.faint));
@@ -2891,6 +2924,55 @@ impl GitemApp {
             crate::widgets::key_caps(ui, "F1", p);
             ui.label(RichText::new("lists the keys").small().color(p.faint));
         });
+    }
+
+    fn repository_list(&mut self, ui: &mut Ui, width: f32, out: &mut Vec<Action>, p: &Palette) {
+        ui.label(RichText::new("Repositories").font(theme::semibold(ui.ctx(), 21.0)).color(p.text));
+        ui.add_space(8.0);
+        let search = ui.add(crate::widgets::input(&mut self.recent_filter).hint_text("Filter by name or path").desired_width(f32::INFINITY));
+        let enter = search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let query = self.recent_filter.trim().to_lowercase().replace('\\', "/");
+        let mut last_group = None;
+        for r in self.settings.repository_shortcuts() {
+            if !query.is_empty() && !r.to_lowercase().replace('\\', "/").contains(&query) {
+                continue;
+            }
+            if enter && last_group.is_none() {
+                out.push(Action::OpenRepo(r.into()));
+            }
+            let pinned = self.settings.pinned_repos.contains(r);
+            if last_group != Some(pinned) {
+                ui.add_space(10.0);
+                ui.label(RichText::new(if pinned { "Pinned" } else { "Recent" }).font(theme::semibold(ui.ctx(), 13.0)).color(p.dim));
+                last_group = Some(pinned);
+            }
+            ui.push_id(r, |ui| ui.horizontal(|ui| {
+                let w = width - ui.spacing().interact_size.y - ui.spacing().item_spacing.x;
+                let row = recent_row(ui, w, r, p).on_hover_text(r);
+                if row.clicked() {
+                    out.push(Action::OpenRepo(r.into()));
+                }
+                let label = if pinned { "Unpin repository" } else { "Pin repository" };
+                if chrome::icon_button(ui, chrome::icon::PUSH_PIN, label, r, pinned, p).clicked() {
+                    let path = r.clone();
+                    out.push(Action::Settings(Box::new(move |s| s.set_pinned(path, !pinned))));
+                }
+                row.context_menu(|ui| {
+                    if ui.button("Copy path").clicked() {
+                        ui.ctx().copy_text(r.clone());
+                        ui.close();
+                    }
+                    if ui.button("Remove from this list").on_hover_text("The folder isn't touched.").clicked() {
+                        out.push(forget_recent(r));
+                        ui.close();
+                    }
+                });
+            }));
+        }
+        if last_group.is_none() {
+            ui.add_space(12.0);
+            ui.label(RichText::new("No repositories match this filter.").color(p.dim));
+        }
     }
 
     fn op_banner(ui: &mut Ui, tab_status: &RepoStatus, branches: &[Branch], ops_busy: bool, out: &mut Vec<Action>, p: &Palette) {
@@ -3292,6 +3374,7 @@ impl GitemApp {
                 let repo = self.repos.get(self.active);
                 let branch = repo.and_then(|r| r.data.status.get().and_then(|s| s.branch.clone()));
                 out.push(match f {
+                    ErrorFix::Lfs => Action::OpenTab(Tab::lfs()),
                     ErrorFix::SetUpstream => {
                         let candidates = repo.map(|r| r.data.remote_branches().map(|b| b.name.clone()).collect()).unwrap_or_default();
                         Action::Form(forms::set_upstream(branch.unwrap_or_default(), candidates))
@@ -3461,6 +3544,9 @@ impl GitemApp {
         let bound = self.settings.key_bindings.clone();
         let take = |name: &str| crate::keys::chord_for(&bound, name).is_some_and(|(m, k)| ctx.input_mut(|i| crate::keys::take_chord(i, m, k)));
         let (settings, open, close_tab, fetch, pull, push, undo) = (take("settings"), take("open"), take("close_tab"), take("fetch"), take("pull"), take("push"), take("undo_last"));
+        if take("switch_tabs") && !self.repos.is_empty() {
+            out.push(Action::OpenTabSwitcher);
+        }
         if take("find_in_files") {
             // From an editor, what's at its caret is what to look for.
             let in_editor = self.repos.get_mut(self.active).and_then(|r| r.dock.find_active_focused()).is_some_and(|(_, t)| matches!(t, Tab::Editor(e) if !e.path.is_empty()));
@@ -4145,6 +4231,9 @@ impl GitemApp {
             });
         }
 
+        if let Some(pl) = &mut self.palette {
+            pl.sync_tabs(&self.repos, self.active);
+        }
         if let Some(tab) = self.repos.get_mut(self.active) {
             // What find in files searches: the open editors, with unsaved text while one's drawn.
             let with_text = tab.data.searching.replace(false);
@@ -4171,6 +4260,9 @@ impl GitemApp {
                         let label = if data.read_failure().is_some() { "Try again" } else { "Stop and try again" };
                         if crate::widgets::small_button(ui, label).clicked() {
                             out.push(Action::Retry);
+                        }
+                        if gitem_core::lfs::is_lfs_error(&problem) && crate::widgets::small_button(ui, "Open Git LFS").clicked() {
+                            out.push(Action::OpenTab(Tab::lfs()));
                         }
                         if crate::widgets::small_button(ui, "Copy").clicked() {
                             out.push(Action::Copy(problem.clone()));
@@ -4523,7 +4615,10 @@ pub fn pull_mode(setting: &str) -> ops::PullMode {
 
 fn forget_recent(path: &str) -> Action {
     let path = path.to_string();
-    Action::Settings(Box::new(move |s| s.recent_repos.retain(|r| *r != path)))
+    Action::Settings(Box::new(move |s| {
+        s.recent_repos.retain(|r| *r != path);
+        s.pinned_repos.retain(|r| *r != path);
+    }))
 }
 
 /// A new terminal window in `dir`, optionally running a command there. The folder

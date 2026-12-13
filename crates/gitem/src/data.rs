@@ -83,7 +83,7 @@ impl Refs {
 
 fn status_signature(s: &RepoStatus) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    format!("{:?}{:?}{:?}{:?}", s.head_sha, s.branch, s.entries, s.op).hash(&mut h);
+    s.hash(&mut h);
     h.finish()
 }
 
@@ -296,9 +296,7 @@ impl RepoData {
         let status_ran_for = self.status.running_for();
         if self.status.poll() {
             self.status_took.set(status_ran_for.unwrap_or_default());
-            if std::mem::take(&mut self.status_again) {
-                self.refresh_status(ctx, repo);
-            }
+            // Read this result’s signature before a queued refresh can overwrite it.
             if self.status.error.is_none() {
                 let sig = self.status_sig.load(Ordering::Relaxed);
                 if sig != self.last_status_sig {
@@ -307,17 +305,20 @@ impl RepoData {
                     self.listing_gen += 1;
                 }
             }
+            if std::mem::take(&mut self.status_again) {
+                self.refresh_status(ctx, repo);
+            }
         }
         if self.refs.poll() {
-            if std::mem::take(&mut self.refs_again) {
-                self.refresh(ctx, repo);
-            }
             if self.refs.error.is_none() {
                 let sig = self.signature.load(Ordering::Relaxed);
                 if sig != self.last_signature {
                     self.last_signature = sig;
                     self.refs_gen += 1;
                 }
+            }
+            if std::mem::take(&mut self.refs_again) {
+                self.refresh(ctx, repo);
             }
             self.recompute_forge();
         }

@@ -13,6 +13,8 @@ const SHOWN_STEP: usize = 200;
 pub struct ConsoleView {
     input: String,
     show_reads: bool,
+    failures: bool,
+    local: bool,
     filter: String,
     stick: bool,
     shown: usize,
@@ -20,7 +22,7 @@ pub struct ConsoleView {
 
 impl Default for ConsoleView {
     fn default() -> Self {
-        Self { input: String::new(), show_reads: false, filter: String::new(), stick: true, shown: SHOWN_STEP }
+        Self { input: String::new(), show_reads: false, failures: false, local: false, filter: String::new(), stick: true, shown: SHOWN_STEP }
     }
 }
 
@@ -34,10 +36,13 @@ impl ConsoleView {
 
     pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let p = cx.pal.clone();
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut self.show_reads, "Show background reads");
+        ui.horizontal_wrapped(|ui| {
+            let mut changed = ui.checkbox(&mut self.show_reads, "Show background reads").changed();
+            changed |= ui.checkbox(&mut self.failures, "Failures only").on_hover_text("Commands that returned a nonzero exit code").changed();
+            changed |= ui.checkbox(&mut self.local, "This repository").changed();
             ui.checkbox(&mut self.stick, "Follow");
-            ui.add(crate::widgets::input(&mut self.filter).hint_text("Filter").desired_width(200.0));
+            changed |= ui.add(input(&mut self.filter).hint_text("Filter commands").desired_width(190.0)).changed();
+            if changed { self.shown = SHOWN_STEP; }
             if crate::widgets::small_button(ui, "Clear").clicked()
                 && let Ok(mut l) = cx.repo.git.log.lock() {
                     l.clear();
@@ -66,7 +71,33 @@ impl ConsoleView {
         // this lock no longer than a frame, and only to add a line.
         let log = cx.repo.git.log.clone();
         let Ok(entries) = log.lock() else { return };
-        let matching: Vec<&gitem_core::runner::LogEntry> = entries.iter().filter(|e| (self.show_reads || e.is_write) && (q.is_empty() || e.command.to_lowercase().contains(&q))).collect();
+        let matching: Vec<_> = entries.iter().filter(|e| {
+            (self.show_reads || e.is_write)
+                && (!self.failures || e.code != 0)
+                && (!self.local || e.cwd == root)
+                && (q.is_empty() || e.command.to_lowercase().contains(&q))
+        }).collect();
+        if matching.is_empty() {
+            let empty = entries.is_empty();
+            drop(matching);
+            drop(entries);
+            let (title, hint) = if empty {
+                ("No commands yet", "Commands will appear here as they run.")
+            } else if !q.is_empty() || self.failures || self.local {
+                ("Nothing to show", "Try clearing a filter to see more commands.")
+            } else {
+                ("Nothing to show", "Enable Show background reads to see the commands Gitem runs automatically.")
+            };
+            if ui.available_height() < 150.0 {
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(title);
+                    ui.label(RichText::new(hint).small().color(p.dim));
+                });
+            } else {
+                empty_state(ui, title, hint, &p);
+            }
+            return;
+        }
         let older = matching.len().saturating_sub(self.shown);
         egui::ScrollArea::vertical().id_salt("console").stick_to_bottom(self.stick).auto_shrink([false, false]).min_scrolled_height(0.0).show(ui, |ui| {
             if older > 0 && crate::widgets::small_button(ui, format!("Show {} older", older.min(SHOWN_STEP))).clicked() {
@@ -76,19 +107,18 @@ impl ConsoleView {
                 if !e.cwd.is_empty() && e.cwd != root {
                     ui.label(RichText::new(&e.cwd).small().color(p.faint));
                 }
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(if e.code == 0 { "\u{E182}" } else { "\u{E4F6}" }).color(if e.code == 0 { p.good } else { p.danger }));
-                    ui.add(egui::Label::new(RichText::new(&e.command).monospace().color(if e.is_write { p.text } else { p.dim })).wrap());
+                    if e.code != 0 { chip(ui, &format!("Exit {}", e.code), p.danger); }
+                    ui.add(egui::Label::new(RichText::new(&e.command).monospace().color(if e.is_write { p.text } else { p.dim })).wrap().selectable(true)).context_menu(|ui| {
+                        if ui.button("Copy command").clicked() { cx.copy(e.command.clone()); ui.close(); }
+                        if !e.output.is_empty() && ui.button("Copy output").clicked() { cx.copy(e.output.clone()); ui.close(); }
+                    });
                     ui.label(RichText::new(format!("{} ms", e.millis)).small().color(p.faint));
                 });
                 if !e.output.trim().is_empty() {
                     ui.add(egui::Label::new(RichText::new(e.output.trim_end()).monospace().small().color(p.dim)).selectable(true));
                 }
-            }
-            if entries.is_empty() {
-                empty_state(ui, "No commands yet", "Everything gitem runs is recorded here.", &p);
-            } else if matching.is_empty() {
-                empty_state(ui, "Nothing to show", "Nothing matches the filter, or only background reads have run. Tick Show background reads to see those.", &p);
             }
         });
     }

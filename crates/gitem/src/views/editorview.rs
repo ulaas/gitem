@@ -41,6 +41,7 @@ struct Outline {
 }
 
 enum Opened {
+    Pointer(gitem_core::lfs::Pointer),
     Text(Buffer, u64),
     /// Not text that can be written back as it was.
     Unsupported(Unsupported),
@@ -61,6 +62,7 @@ pub struct EditorView {
     pub pinned: bool,
     ed: Option<Editor>,
     load: Task<Opened>,
+    pointer: Option<gitem_core::lfs::Pointer>,
     started: bool,
     /// The bytes on disk as last read or written, by hash, to notice a change under us.
     disk: Option<u64>,
@@ -203,7 +205,13 @@ impl EditorView {
         self.started = true;
         let path = self.path.clone();
         self.load.spawn_git(ctx, cx.repo, move |repo| -> Result<Opened, String> {
+            if std::fs::metadata(repo.root.join(&path)).is_ok_and(|m| m.len() > 16 * 1024 * 1024) && repo.worktree_file_is_binary(&path) {
+                return Ok(Opened::Unsupported(Unsupported::Binary));
+            }
             let bytes = repo.worktree_file(&path).map_err(|e| e.to_string())?;
+            if let Some(pointer) = gitem_core::lfs::pointer(&bytes) {
+                return Ok(Opened::Pointer(pointer));
+            }
             let h = hash(&bytes);
             Ok(match Buffer::from_bytes(&bytes) {
                 Ok(mut b) => {
@@ -246,7 +254,16 @@ impl EditorView {
     }
 
     fn opened(&mut self, cx: &mut Cx, o: Opened) {
+        self.problem = None;
+        self.pointer = None;
         match o {
+            Opened::Pointer(pointer) => {
+                self.ed = None;
+                self.disk = None;
+                self.conflict = None;
+                self.recoded = false;
+                self.pointer = Some(pointer);
+            }
             Opened::Text(buf, h) => {
                 let longest = (0..buf.line_count()).map(|i| buf.rope.line(i).len_chars()).max().unwrap_or(0);
                 let mut ed = Editor::new(&self.path, buf, cx.pal.dark, Self::default_indent(cx));
@@ -364,6 +381,10 @@ impl EditorView {
     }
 
     fn take_from_disk(&mut self, ctx: &egui::Context, cx: &mut Cx, bytes: Vec<u8>) {
+        if let Some(pointer) = gitem_core::lfs::pointer(&bytes) {
+            self.opened(cx, Opened::Pointer(pointer));
+            return;
+        }
         let Some(ed) = &mut self.ed else { return };
         match Buffer::from_bytes(&bytes) {
             Ok(b) => {
@@ -502,6 +523,19 @@ impl EditorView {
             empty_state(ui, "This file can't be opened", e, cx.pal);
             return;
         }
+        if self.pointer.is_some() {
+            self.toolbar(ui, cx, (ui.input(|i| i.time) * 1000.0) as u64);
+            if let Some(pointer) = &self.pointer {
+                super::lfs::pointer_panel(ui, cx, pointer, Some(&self.path));
+            }
+            if self.load.busy() {
+                spinner_row(ui, "Checking file…", cx.pal);
+            } else if ui.button("Reload file").clicked() || self.seen_gen != cx.data.status_gen {
+                self.seen_gen = cx.data.status_gen;
+                self.start_load(&ctx, cx);
+            }
+            return;
+        }
         self.look_at_disk(&ctx, cx);
         if std::mem::take(&mut self.reblame) {
             self.load_blame(&ctx, cx);
@@ -631,7 +665,13 @@ impl EditorView {
     fn toolbar(&mut self, ui: &mut Ui, cx: &mut Cx, now_ms: u64) {
         let p = cx.pal;
         ui.horizontal(|ui| {
-            ui.label(RichText::new(&self.path).color(p.dim));
+            if let Some(ed) = &self.ed {
+                chip(ui, &plural(ed.buf.line_count(), "line", "lines"), p.dim);
+            }
+            let path = egui::Label::new(RichText::new(&self.path).color(p.text).strong()).truncate().sense(egui::Sense::click());
+            if ui.add(path).on_hover_text(format!("Copy path\n{}", self.path)).clicked() { cx.copy(self.path.clone()); }
+        });
+        ui.horizontal_wrapped(|ui| {
             let dirty = self.is_dirty();
             if ui.add_enabled(dirty && self.ed.as_ref().is_some_and(|e| !e.read_only), egui::Button::new("Save")).on_disabled_hover_text("Nothing to save, or the file is read-only.").on_hover_text(crate::keys::context_label(&cx.settings.key_bindings, "editor_save")).clicked() {
                 self.save(cx);
@@ -649,6 +689,7 @@ impl EditorView {
             let path = self.path.clone();
             ui.menu_button("More", |ui| crate::menus::file_menu(ui, cx, &path, None));
             let Some(ed) = &mut self.ed else { return };
+            if ui.available_width() < 215.0 { ui.end_row(); }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // The file's encoding, line endings and indent, each a menu to change it.
                 let (enc, bom) = (ed.buf.encoding, ed.buf.bom);

@@ -103,7 +103,7 @@ impl TextView {
             error_box(ui, e, &p);
             return;
         }
-        let Some(t) = self.text.get().cloned() else {
+        let Some(t) = self.text.get() else {
             spinner_row(ui, "Asking your AI provider...", &p);
             if let Some(s) = &self.stop
                 && crate::widgets::small_button(ui, "Stop").on_hover_text("Stops before the next git command. A rebase under way stays paused, with the banner to continue or abort it.").clicked()

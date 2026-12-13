@@ -887,7 +887,7 @@ impl Repo {
     // ---- blame -------------------------------------------------------------
 
     pub fn blame(&self, path: &str, rev: Option<&str>, opts: BlameOpts) -> Result<Vec<BlameLine>> {
-        let mut a: Vec<String> = vec!["blame".into(), "--line-porcelain".into()];
+        let mut a: Vec<String> = vec!["blame".into(), "--porcelain".into()];
         if opts.ignore_revs {
             a.push(format!("--ignore-revs-file={}", self.root.join(IGNORE_REVS_FILE).to_string_lossy()));
         }

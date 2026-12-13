@@ -19,6 +19,7 @@ pub mod instance;
 pub mod graph;
 pub mod hunkstash;
 pub mod mcp;
+pub mod lfs;
 pub mod merge;
 pub mod model;
 pub mod ops;

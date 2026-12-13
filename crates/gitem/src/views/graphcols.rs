@@ -104,6 +104,10 @@ impl Columns {
             };
             cols.push(Col { key: s.key, label: s.label, x: 0.0, w: width });
         }
+        // Give the subject room before shrinking the lanes or user-sized columns.
+        if !self.widths.contains_key("refs") && let Some(refs) = cols.iter_mut().find(|c| c.key == "refs") {
+            refs.w = (w * 0.19).clamp(90.0, refs.w);
+        }
         let mut over = cols.iter().map(|c| c.w).sum::<f32>() + MIN_MESSAGE - w;
         while over > 0.5 {
             let room: Vec<usize> = (0..cols.len()).filter(|i| cols[*i].key != MESSAGE && cols[*i].w > spec(cols[*i].key).map_or(0.0, |s| s.min) + 0.5).collect();

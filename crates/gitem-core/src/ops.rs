@@ -1549,7 +1549,7 @@ pub fn lfs_install() -> GitOp {
 }
 
 pub fn lfs_track(pattern: &str) -> GitOp {
-    GitOp::new(format!("LFS track {pattern}")).step(&["lfs", "track", pattern]).step(&["add", ".gitattributes"])
+    GitOp::new(format!("LFS track {pattern}")).names(&[pattern]).step(&["lfs", "track", pattern]).step(&["add", ".gitattributes"])
 }
 
 pub fn lfs_untrack(pattern: &str) -> GitOp {
@@ -1567,6 +1567,29 @@ pub fn lfs_unlock(path: &str, force: bool) -> GitOp {
     }
     a.push(path.to_string());
     GitOp::new(format!("LFS unlock {path}")).names(&[path]).step_v(a).net()
+}
+
+/// LFS takes patterns, even after "--". Restrict single-file actions to
+/// paths which can be expressed as a single, literal root-relative match.
+pub fn lfs_restore(path: &str, download: bool) -> Option<GitOp> {
+    if path.is_empty() || path.trim() != path || path.starts_with(['-', '/', '!', '#'])
+        || path.contains(['*', '?', '[', ']', '\\', ',', '\n', '\r', '\0'])
+        || path.split('/').any(|part| matches!(part, "" | "." | "..")) {
+        return None;
+    }
+    Some(if download {
+        GitOp::new(format!("LFS pull {path}")).step(&["lfs", "pull", &format!("--include=/{path}"), "--exclude="]).net()
+    } else {
+        GitOp::new(format!("LFS checkout {path}")).step(&["lfs", "checkout", "--", &format!("/{path}")])
+    })
+}
+
+pub fn lfs_fetch() -> GitOp {
+    GitOp::new("LFS fetch").step(&["lfs", "fetch"]).net()
+}
+
+pub fn lfs_checkout() -> GitOp {
+    GitOp::new("LFS checkout").step(&["lfs", "checkout"])
 }
 
 pub fn lfs_pull() -> GitOp {

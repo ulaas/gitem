@@ -22,6 +22,9 @@ gitem is a desktop Git client written in Rust with [egui](https://github.com/emi
 
 ## Features
 
+**Repositories**
+- Pin a project on Home or the welcome screen to keep it above recent repositories. Filter by name or path and press Enter to open the first match. Right-click a repository to copy its path or remove it from the list.
+
 **History**
 - A commit graph with lanes you can fold, ref badges, search with highlights, favourites, a minimap, columns you can drag, resize and hide, and a work-in-progress row.
 - Blame, heatmap and change annotations in the file view, recent-change summaries above symbols, and Older / Newer through a file's history across renames.
@@ -30,6 +33,7 @@ gitem is a desktop Git client written in Rust with [egui](https://github.com/emi
 
 **Changes and commits**
 - Files, diff and commit message on one screen. Stage by file, hunk or line, from a list or a tree, with buttons on the row under the pointer to open, discard or stage it.
+- Filter files and choose **Stage matches** or **Unstage matches** to act on just those paths. **Stage all** and **Unstage all** still include hidden files.
 - A Composer that splits work into several commits, reword, squash, fixup, drop, revert, cherry-pick, and Undo for merges, rebases, resets, discards and branch deletes.
 - An interactive rebase editor with drag to reorder and a conflict check before anything runs.
 
@@ -40,7 +44,8 @@ gitem is a desktop Git client written in Rust with [egui](https://github.com/emi
 
 **Diff and merge**
 - Side-by-side and unified diffs with word-level changes, syntax colours and image comparison.
-- A three-pane merge tool (ours, result, theirs, and base if you want it) with per-conflict choices and inline editing.
+- Find matching lines in a file or either diff layout. Use **Aa** for case-sensitive matching, `.*` for regular expressions, and F3 or Shift+F3 to move through the results.
+- A three-pane merge tool (ours, result, theirs, and base if you want it) with per-conflict choices, inline editing and **Next unresolved**.
 - Both also work as git's own `difftool` and `mergetool`.
 
 **Branches, remotes and hosts**
@@ -55,9 +60,22 @@ gitem is a desktop Git client written in Rust with [egui](https://github.com/emi
 **Repository tools**
 - Reflog recovery, guided bisect, submodules, hooks, Git LFS, sparse checkout, `.gitignore` editing, clean with a preview, maintenance and a config editor.
 - A credential manager for host tokens, git HTTPS credentials and SSH keys.
+- Filter a review by path or show only unreviewed files. In the console, filter by repository or failed commands and right-click a command to copy its output.
 
 **The window**
 - Dockable tabs with two built-in layouts (Git and IDE) and your own, a command palette (`Ctrl+P`) that reaches everything, an icon rail you can arrange, twelve themes and any accent colour, colour-blind safe diffs and reduced motion.
+- Type `~` in the palette to switch between tabs in any open repository. Use **Find a setting** to jump to a section by name or keyword.
+
+## Git LFS
+
+Open **Tools → Git LFS** or search the command palette for **Git LFS**. The list shows the working copy and the local object cache separately. A file can still be a placeholder when its contents are already cached. Filter by path, object ID, checkout state or missing cache entries. Older versions of Git LFS may only report checkout state.
+
+- **Fetch objects** downloads content to the cache. **Check out cached** restores available content offline. **Pull objects** does both. These commands use the current checkout and Git LFS configuration. Filtering the list does not limit their scope.
+- To restore one file, open its working-tree placeholder or right-click it in the list. Single-file actions are hidden for paths that LFS could interpret as patterns.
+- To defer downloads, choose **Leave Git LFS files as placeholders until I pull them** when cloning. This applies only to that clone command.
+- Changes checks Git attributes, including nested overrides, and warns if a tracked file may be staged without the LFS filter. After installing Git LFS and configuring the repository, re-stage affected files. Gitem pauses previews of new LFS assets of 8 MiB or more until you request one. **Install in this repository** runs `git lfs install --local` and requires the Git LFS executable.
+
+The viewer and editor recognize pointer metadata without Git LFS installed. Historical revisions show the recorded object ID and size. Stage, stash or resolve LFS pointers as whole files.
 
 ## Build from source
 
@@ -108,8 +126,11 @@ gitem --version
 |---|---|
 | `F1` | List these shortcuts, with a search box |
 | `Ctrl+P` | Command palette |
+| `Ctrl+Shift+T` | Switch between open tabs across repositories |
 | `Ctrl+Shift+G` | Changes |
 | `Ctrl+Shift+H` | Graph |
+| `Home` `End` | First or last visible commit in the loaded graph |
+| `Page Up` `Page Down` | Move through the graph one page at a time |
 | `Ctrl+B` | Toggle sidebar |
 | `F5` | Refresh |
 | `Ctrl+O` | Open a folder |
@@ -131,7 +152,7 @@ gitem --version
 | `Alt+↑, Alt+↓` | Previous and next change in a diff |
 | `Alt+Up, Alt+Down` | Move a commit in the rebase editor |
 | `P` `R` `E` `S` `F` `D` | Set the rebase action |
-| `Ctrl+F` | Find in a file or a diff; search in the graph |
+| `Ctrl+F` | Search the current file, diff, graph or settings page |
 | `/` | Find a ref in the graph |
 | `F3` `Shift+F3` | Next and previous search match |
 | `F4` `Shift+F4` | Open the next and previous find in files result |
