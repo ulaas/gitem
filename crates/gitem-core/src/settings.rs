@@ -115,6 +115,9 @@ pub struct Settings {
     pub theme: ThemeChoice,
     /// Opening the graph shows the current commit's details.
     pub details_on_open: bool,
+    /// Details sits under the view, across its width, in place of beside it.
+    #[serde(default)]
+    pub details_below: bool,
     /// Every view on the rail, rather than the usual few and a More list.
     pub rail_full: bool,
     /// A wider rail with each view's name beside its icon.
@@ -325,6 +328,7 @@ impl Default for Settings {
             git_path: String::new(),
             theme: ThemeChoice::Dark,
             details_on_open: true,
+            details_below: false,
             rail_full: false,
             rail_labels: false,
             rail_pinned: Vec::new(),

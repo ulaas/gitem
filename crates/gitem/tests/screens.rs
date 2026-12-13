@@ -377,6 +377,17 @@ fn scene_set(out: &Out, theme: ThemeChoice) {
         settle_a_moment(&mut h);
         out.save(&mut h, "wipdetails");
     }
+    if wanted("below") {
+        let mut h = f.harness(move |s: &mut Settings| {
+            s.theme = theme;
+            s.details_below = true;
+        }, vec![]);
+        settle_a_moment(&mut h);
+        click(&mut h, "Change a.txt, step 3");
+        quiet(&mut h);
+        settle_a_moment(&mut h);
+        out.save(&mut h, "details-below");
+    }
     if wanted("rail") {
         let mut h = f.harness(move |s: &mut Settings| {
             s.theme = theme;

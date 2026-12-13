@@ -75,7 +75,8 @@ impl InspectPanel {
         self.details.get().map(|d| d.commit.sha.as_str())
     }
 
-    pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx) {
+    /// `wide` is the panel under the view: the commit on the left and its files beside it.
+    pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx, wide: bool) {
         let p = cx.pal.clone();
         self.details.poll();
         self.explanation.poll();
@@ -128,13 +129,25 @@ impl InspectPanel {
             spinner_row(ui, "Loading commit…", &p);
             return;
         };
-        egui::ScrollArea::vertical().id_salt("inspect").auto_shrink([false, false]).show(ui, |ui| {
-            self.content(ui, cx, &d);
-        });
+        if wide {
+            let room = ui.available_width();
+            egui::Panel::left("inspect-about").frame(egui::Frame::new().inner_margin(egui::Margin { right: 8, ..Default::default() })).resizable(true).default_size((room * 0.5).clamp(260.0, 620.0)).size_range(220.0..=(room - 220.0).max(220.0)).show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("inspect").auto_shrink([false, false]).show(ui, |ui| self.about(ui, cx, &d));
+            });
+            egui::Frame::new().inner_margin(egui::Margin { left: 8, ..Default::default() }).show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("inspect-files").auto_shrink([false, false]).show(ui, |ui| self.files(ui, cx, &d));
+            });
+        } else {
+            egui::ScrollArea::vertical().id_salt("inspect").auto_shrink([false, false]).show(ui, |ui| {
+                self.about(ui, cx, &d);
+                ui.add_space(6.0);
+                self.files(ui, cx, &d);
+            });
+        }
         self.details.value = Some(d);
     }
 
-    fn content(&mut self, ui: &mut Ui, cx: &mut Cx, d: &Details) {
+    fn about(&mut self, ui: &mut Ui, cx: &mut Cx, d: &Details) {
         let p = cx.pal.clone();
         let c = &d.commit;
         ui.horizontal(|ui| {
@@ -313,10 +326,12 @@ impl InspectPanel {
                 });
             }
         }
+    }
 
-        // Files
+    fn files(&mut self, ui: &mut Ui, cx: &mut Cx, d: &Details) {
+        let p = cx.pal.clone();
+        let c = &d.commit;
         let (add, del) = d.files.iter().fold((0u32, 0u32), |(a, b), f| (a + f.additions.unwrap_or(0), b + f.deletions.unwrap_or(0)));
-        ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.label(RichText::new(format!("{} changed", plural(d.files.len(), "file", "files"))).strong());
             ui.label(RichText::new(format!("+{add}")).color(p.add_fg).monospace());

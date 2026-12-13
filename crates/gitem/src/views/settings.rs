@@ -541,6 +541,7 @@ impl SettingsView {
             g.switch(&mut s.colorblind_diff, "Colour-blind safe diffs", "Blue and orange in place of green and red.");
             g.switch(&mut s.reduce_motion, "Reduce motion", "No spinning or animated transitions.");
             g.switch(&mut s.rail_full, "All views on the rail", "Every view gets an icon of its own, in place of the More list.");
+            g.switch(&mut s.details_below, "Details under the view", "The selected commit's details go across the bottom, with its files beside the message, in place of a column on the right.");
             g.switch(&mut s.rail_labels, "Names on the rail", "A wider rail, with each view's name beside its icon.");
             if !s.rail_pinned.is_empty() || !s.rail_hidden.is_empty() {
                 g.row("Views on the rail", "Pin a view from the More list, or right-click a rail icon to remove it.", |ui| {

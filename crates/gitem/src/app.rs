@@ -209,6 +209,8 @@ enum Peek {
 const VIEW_MIN_WIDTH: f32 = 520.0;
 const SIDEBAR_WIDTH: f32 = 276.0;
 const DETAILS_WIDTH: f32 = 352.0;
+/// Its height when it's under the view.
+const DETAILS_HEIGHT: f32 = 260.0;
 
 /// Which side panels give way, Details first, so the view keeps a usable width.
 fn squeeze_for(width: f32, rail: f32, sidebar: bool, details: bool) -> Squeeze {
@@ -4292,7 +4294,9 @@ impl GitemApp {
             }
             let screen_w = ctx.content_rect().width();
             let rail_room = if *show_rail { chrome::rail_width(self.settings.rail_labels) } else { 0.0 };
-            let squeeze = squeeze_for(screen_w, rail_room, *show_sidebar, *show_inspect);
+            // Under the view it takes none of the width, so it never has to give way.
+            let below = self.settings.details_below;
+            let squeeze = squeeze_for(screen_w, rail_room, *show_sidebar, *show_inspect && !below);
             *tab_squeeze = squeeze;
             if !squeeze.details && *peek == Some(Peek::Details) || !squeeze.sidebar && *peek == Some(Peek::Sidebar) {
                 *peek = None;
@@ -4307,10 +4311,22 @@ impl GitemApp {
             let front_shows_commits = dock.find_active_focused().map(|(_, t)| t.shows_commits()).or_else(|| dock.iter_leaves().next().and_then(|(_, l)| l.tabs().get(l.active.0)).map(Tab::shows_commits)).unwrap_or(true);
             // The tab it draws from can have been closed since.
             *show_wip = *show_wip && dock.iter_all_tabs().any(|(_, t)| matches!(t, Tab::Changes(_)));
-            if *show_inspect && !squeeze.details && (inspect.sha.is_some() || *show_wip) && front_shows_commits {
-                egui::Panel::right("inspect").frame(card_frame(&pal, HALF_GAP, GAP)).resizable(true).default_size(DETAILS_WIDTH).size_range(220.0..=800.0).show(ui, |ui| {
+            let inspect_shown = *show_inspect && !squeeze.details && (inspect.sha.is_some() || *show_wip) && front_shows_commits;
+            let beside_left = if *show_sidebar && !squeeze.sidebar { HALF_GAP } else if *show_rail { 0 } else { GAP };
+            if inspect_shown {
+                let panel = if below {
+                    let frame = card_frame(&pal, beside_left, GAP).outer_margin(egui::Margin { left: beside_left, right: GAP, top: GAP, bottom: 0 });
+                    egui::Panel::bottom("inspect-below").frame(frame).resizable(true).default_size(DETAILS_HEIGHT).show_separator_line(false).size_range(140.0..=(ctx.content_rect().height() - 260.0).max(140.0))
+                } else {
+                    egui::Panel::right("inspect").frame(card_frame(&pal, HALF_GAP, GAP)).resizable(true).default_size(DETAILS_WIDTH).size_range(220.0..=800.0)
+                };
+                panel.show(ui, |ui| {
                     // A short message mustn't shrink the panel and move everything beside it.
                     ui.set_min_width(ui.available_width());
+                    if below {
+                        // Nor may a commit still loading make it short.
+                        ui.set_min_height(ui.available_height());
+                    }
                     if *show_wip {
                         // One commit box on screen at a time. In a split it can be showing already.
                         let in_a_pane = dock.iter_leaves().any(|(_, l)| l.tabs().get(l.active.0).is_some_and(|t| matches!(t, Tab::Changes(_))));
@@ -4330,7 +4346,7 @@ impl GitemApp {
                         }
                     } else {
                         let mut cx = Cx { repo, data, settings: &self.settings, pal: &pal, update: &self.update_status, out: &mut out, dialog_open, in_front: true };
-                        ui.push_id(&cx.repo.root, |ui| inspect.ui(ui, &mut cx));
+                        ui.push_id(&cx.repo.root, |ui| inspect.ui(ui, &mut cx, below));
                     }
                 });
             }
@@ -4350,9 +4366,7 @@ impl GitemApp {
                 });
             }
             // The panes are cards of their own (see `dock_style`); this leaves the gaps beside them.
-            let beside_left = if *show_sidebar && !squeeze.sidebar { HALF_GAP } else if *show_rail { 0 } else { GAP };
-            let inspect_shown = *show_inspect && !squeeze.details && (inspect.sha.is_some() || *show_wip) && front_shows_commits;
-            let beside_right = if inspect_shown { HALF_GAP } else { GAP };
+            let beside_right = if inspect_shown && !below { HALF_GAP } else { GAP };
             let mut viewer = Viewer { cx: Cx { repo, data, settings: &self.settings, pal: &pal, update: &self.update_status, out: &mut out, dialog_open, in_front: true }, front, pane_sizes, panes, zoomed };
             egui::CentralPanel::no_frame().frame(egui::Frame::new().outer_margin(egui::Margin { left: beside_left, right: beside_right, top: 0, bottom: 0 })).show(ui, |ui| {
                 DockArea::new(dock).id(egui::Id::new(DOCK_ID)).style(style).show_add_buttons(true).show_leaf_collapse_buttons(false).show_leaf_close_all_buttons(false).show_inside(ui, &mut viewer);
@@ -4374,7 +4388,7 @@ impl GitemApp {
                         ui.set_width(width);
                         ui.set_height(ctx.content_rect().height() - top - 40.0);
                         let mut cx = Cx { repo, data, settings: &self.settings, pal: &pal, update: &self.update_status, out: &mut out, dialog_open, in_front: false };
-                        ui.push_id(&cx.repo.root, |ui| if which == Peek::Details { inspect.ui(ui, &mut cx) } else { sidebar.ui(ui, &mut cx) });
+                        ui.push_id(&cx.repo.root, |ui| if which == Peek::Details { inspect.ui(ui, &mut cx, false) } else { sidebar.ui(ui, &mut cx) });
                     });
                 });
                 if shown.response.clicked_elsewhere() && !egui::Popup::is_any_open(&ctx) {
