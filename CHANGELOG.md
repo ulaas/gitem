@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.1 (2026-12-15)
+
+Fixed:
+
+- The incoming and outgoing counts beside a branch in the sidebar show their arrows. They were squares.
+- The close buttons in the editor's bars, the swap button in Compare, the drag handle in an interactive rebase, and the three dots on folded and hidden lines are built-in icons. They came from a system font, and would have been squares on a machine without it.
+
 ## 0.10.0 (2026-12-13)
 
 - Put the commit details under the view with **Settings → Details under the view**. The panel runs across the bottom, with the commit on the left and its changed files beside it, and stays on screen in a narrow window.
