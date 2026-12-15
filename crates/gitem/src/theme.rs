@@ -325,6 +325,10 @@ pub fn install_fonts_with(ctx: &egui::Context, system_first: bool) {
     let mut fonts = egui::FontDefinitions::default();
     // Icons come first: they're the same on every platform.
     egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+    // That only reaches proportional text. Counts and hashes are set in monospace, with an icon
+    // beside them, so it needs them too: second, as there, behind the text face.
+    let mono = fonts.families.entry(FontFamily::Monospace).or_default();
+    mono.insert(1.min(mono.len()), "phosphor".into());
     for path in CANDIDATES {
         if let Some(data) = system_font(path) {
             let name = format!("system:{path}");
@@ -575,6 +579,71 @@ pub fn apply(ctx: &egui::Context, p: &Palette, scale: f32, reduce_motion: bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn icons_are_in_monospace_text_as_well_as_proportional() {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        ctx.run_ui(Default::default(), |_| {}).textures_delta.clear();
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            for c in ['\u{E03E}', '\u{E08E}'] {
+                assert!(ctx.fonts_mut(|f| f.has_glyph(&egui::FontId::new(10.5, family.clone()), c)), "{family:?} lacks {c:?}");
+            }
+        }
+    }
+
+    /// A symbol that only a system font has is a square wherever that font is missing. So
+    /// every one written in the source has to be in a font that's built in, in both families.
+    /// Other scripts are left out: names and translations in them do rely on the system.
+    #[test]
+    fn every_symbol_in_the_source_is_in_a_built_in_font() {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        ctx.run_ui(Default::default(), |_| {}).textures_delta.clear();
+        let defs = ctx.fonts(|f| f.definitions().clone());
+        let has = |family: &FontFamily, c: char| {
+            defs.families[family].iter().filter(|name| !name.starts_with("system:")).any(|name| {
+                let data = &defs.font_data[name];
+                ttf_parser::Face::parse(&data.font, data.index).is_ok_and(|face| face.glyph_index(c).is_some())
+            })
+        };
+        fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    sources(&path, out);
+                } else if path.extension().is_some_and(|x| x == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        // Not drawn, or drawn from a system font on purpose: control and direction marks, and
+        // scripts no built-in font covers.
+        let skipped = |c: char| matches!(c as u32, 0..=0x1F | 0x200E | 0x200F | 0x202A..=0x202E | 0x2066..=0x2069 | 0x2E80..=0x9FFF | 0xAC00..=0xD7AF);
+        let mut files = Vec::new();
+        sources(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")), &mut files);
+        assert!(files.len() > 20, "the source wasn't found");
+        let mut missing = Vec::new();
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap();
+            for (n, line) in text.lines().enumerate() {
+                let mut chars: Vec<char> = line.chars().filter(|c| !c.is_ascii()).collect();
+                let mut rest = line;
+                while let Some(at) = rest.find("\\u{") {
+                    rest = &rest[at + 3..];
+                    chars.extend(rest.split('}').next().and_then(|hex| u32::from_str_radix(hex, 16).ok()).and_then(char::from_u32));
+                }
+                for c in chars.into_iter().filter(|c| !skipped(*c)) {
+                    for family in [FontFamily::Proportional, FontFamily::Monospace] {
+                        if !has(&family, c) {
+                            missing.push(format!("{}:{} U+{:04X} {c} isn't in a built-in {family:?} font", file.display(), n + 1, c as u32));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(missing.is_empty(), "use an icon from chrome::icon instead:\n{}", missing.join("\n"));
+    }
 
     #[test]
     fn series_colours_used_as_text_can_be_read_in_every_theme() {

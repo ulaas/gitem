@@ -4701,7 +4701,7 @@ fn a_rebase_row_is_reordered_by_its_handle_and_selected_by_a_click() {
     // Oldest first. Drag the handle of "three" above "one".
     let order = |h: &Harness<GitemApp>| h.state().repos[0].dock.iter_all_tabs().find_map(|(_, t)| if let Tab::Rebase(r) = t { Some(r.items.iter().map(|i| i.text.clone()).collect::<Vec<_>>()) } else { None }).unwrap();
     assert_eq!(order(&h), ["one", "two", "three"]);
-    let handle = h.query_all_by_value("⠿").last().expect("each row has a handle").rect().center();
+    let handle = h.query_all_by_value(gitem::chrome::icon::DOTS_SIX_VERTICAL).last().expect("each row has a handle").rect().center();
     let target = h.get_by_label("one").rect().center() - vec2(0.0, 12.0);
     pointer_drag(&mut h, handle, egui::pos2(handle.x, target.y));
     assert_eq!(order(&h), ["three", "one", "two"]);

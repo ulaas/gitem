@@ -242,7 +242,7 @@ impl SearchView {
         let refs = cx.data.ref_names();
         ui.horizontal(|ui| {
             ref_picker(ui, "cmp-a", &mut self.a, &refs);
-            if crate::widgets::small_button(ui, "⇄").on_hover_text("Swap").clicked() {
+            if crate::widgets::small_icon_button(ui, crate::chrome::icon::ARROWS_LEFT_RIGHT, "Swap", "").clicked() {
                 std::mem::swap(&mut self.a, &mut self.b);
                 self.run_compare(&ctx, cx);
             }

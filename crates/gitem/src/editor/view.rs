@@ -425,7 +425,7 @@ pub fn show(ui: &mut Ui, ed: &mut Editor, look: &Look) -> Shown {
             }
             let end_of_text = at(caret_rect(&g, len));
             if let Some(fold) = ed.folds.iter().find(|f| f.0 == line) {
-                let label = format!(" ⋯ {} ", fold.1 - fold.0);
+                let label = format!(" {} {} ", crate::chrome::icon::DOTS_THREE, fold.1 - fold.0);
                 let r = painter.text(pos2(end_of_text.max.x + char_w, end_of_text.center().y), Align2::LEFT_CENTER, label, mono(look.font_size * 0.85), p.dim);
                 painter.rect_stroke(r.expand(1.0), 3.0, Stroke::new(1.0, p.border), egui::StrokeKind::Outside);
             } else if let Some(note) = look.line_note

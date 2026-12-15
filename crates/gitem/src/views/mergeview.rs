@@ -807,7 +807,7 @@ impl MergeView {
                         let resp = ui.interact(r, ui.id().with(("expand", i)), Sense::click());
                         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{hidden} unchanged lines")));
                         ui.painter().rect_filled(r, 0.0, if resp.hovered() { pal.hover } else { pal.panel2 });
-                        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, format!("⋯ {hidden} unchanged lines (click to show)"), prop(11.0), pal.dim);
+                        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, format!("{} {hidden} unchanged lines (click to show)", crate::chrome::icon::DOTS_THREE), prop(11.0), pal.dim);
                         if resp.clicked() {
                             self.expanded.push(i);
                         }

@@ -328,7 +328,7 @@ impl RebaseView {
             let row = ui.scope_builder(egui::UiBuilder::new().id_salt(("rb-row", i)).sense(egui::Sense::click()), |ui| {
                 frame.show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        let handle = ui.add(egui::Label::new(RichText::new("⠿").color(p.faint)).sense(egui::Sense::drag()));
+                        let handle = ui.add(egui::Label::new(RichText::new(crate::chrome::icon::DOTS_SIX_VERTICAL).color(p.faint)).sense(egui::Sense::drag()));
                         if handle.drag_started() {
                             self.drag = Some(i);
                         }

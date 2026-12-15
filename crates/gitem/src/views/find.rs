@@ -739,7 +739,7 @@ impl FindView {
         if self.files.is_empty() {
             if self.running.is_none() && self.summary.is_some() {
                 let hint = if !self.include_ignored && self.within != Within::Revision {
-                    "Check the spelling and the switches beside the box. Files .gitignore leaves out aren't searched: ⋯ can include them."
+                    "Check the spelling and the switches beside the box. Files .gitignore leaves out aren't searched: \u{E1FE} can include them."
                 } else {
                     "Check the spelling and the switches beside the box."
                 };

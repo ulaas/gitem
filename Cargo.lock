@@ -1695,6 +1695,7 @@ dependencies = [
  "tree-sitter-javascript",
  "tree-sitter-python",
  "tree-sitter-rust",
+ "ttf-parser",
  "windows-sys 0.61.2",
 ]
 

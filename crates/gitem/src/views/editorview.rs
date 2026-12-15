@@ -818,7 +818,7 @@ impl EditorView {
             if small_button(ui, "Replace…").clicked() {
                 ed.find.replacing = !ed.find.replacing;
             }
-            if small_button(ui, "✕").on_hover_text("Close (Esc)").clicked() || (r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+            if small_icon_button(ui, crate::chrome::icon::X, "Close find", "Esc").clicked() || (r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
                 ed.find.open = false;
                 ed.focus = true;
             }
@@ -857,7 +857,7 @@ impl EditorView {
                 }
                 close = true;
             }
-            if ui.input(|i| i.key_pressed(egui::Key::Escape)) || small_button(ui, "✕").clicked() {
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) || small_icon_button(ui, crate::chrome::icon::X, "Close go to line", "Esc").clicked() {
                 close = true;
             }
             ui.label(RichText::new(format!("of {}", ed.buf.line_count())).small().color(cx.pal.dim));
@@ -959,7 +959,7 @@ impl EditorView {
             if small_button(ui, "Diff").clicked() {
                 cx.diff(DiffSource::WorkingVsHead, Some(&self.path));
             }
-            if small_button(ui, "✕").clicked() {
+            if small_icon_button(ui, crate::chrome::icon::X, "Close this change", "").clicked() {
                 self.picked = None;
             }
         });
