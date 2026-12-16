@@ -379,18 +379,20 @@ fn an_svg_that_takes_too_long_stops_being_waited_for_and_source_still_works() {
     wait_for(&mut h, "the source", |h| h.query_by_label_contains("took too long").is_none());
     click(&mut h, "Picture");
     wait_for_text(&mut h, "took too long to draw");
-    let ids = started.lock().unwrap().clone();
-    assert!(!ids.is_empty());
-    for id in ids {
-        renderer_goes(&mut h, id);
-    }
+    assert!(!started.lock().unwrap().is_empty());
+    renderers_go(&mut h, &started);
 }
 
-/// Well short of the 60 s it's given, so only being told can have ended it.
+/// Every renderer the test's file had, gone well short of the 60 s each is given, so only being
+/// told can have ended them.
 #[cfg(debug_assertions)]
-fn renderer_goes(h: &mut Harness<GitemApp>, id: u32) {
+fn renderers_go(h: &mut Harness<GitemApp>, started: &gitem::svg::Started) {
     let t = std::time::Instant::now();
-    wait_for(h, "the renderer to go", move |_| !gitem::svg::children_running().contains(&id));
+    let seen = started.clone();
+    wait_for(h, "the renderer to go", move |_| {
+        let live = gitem::svg::children_running();
+        !seen.lock().unwrap().iter().any(|id| live.contains(id))
+    });
     assert!(t.elapsed() < Duration::from_secs(40), "{:?}", t.elapsed());
 }
 
@@ -399,13 +401,15 @@ fn slow_svg(marker: &str) -> String {
     format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><!-- {marker} --></svg>"#)
 }
 
+/// One of the test file's renderers running. Not necessarily the first started: the view reads
+/// the file again when a file watcher fires, which can replace the first with another.
 #[cfg(debug_assertions)]
-fn renderer_started(h: &mut Harness<GitemApp>, started: &gitem::svg::Started) -> u32 {
+fn renderer_started(h: &mut Harness<GitemApp>, started: &gitem::svg::Started) {
     let seen = started.clone();
-    wait_for(h, "a renderer to start", move |_| !seen.lock().unwrap().is_empty());
-    let id = started.lock().unwrap()[0];
-    assert!(gitem::svg::children_running().contains(&id));
-    id
+    wait_for(h, "a renderer to start", move |_| {
+        let live = gitem::svg::children_running();
+        seen.lock().unwrap().iter().any(|id| live.contains(id))
+    });
 }
 
 #[cfg(debug_assertions)]
@@ -420,11 +424,11 @@ fn closing_an_svgs_view_kills_its_renderer() {
     let tab = Tab::file("closes.svg", None, None);
     let key = tab.key();
     h.state_mut().repos[0].open_tab(tab);
-    let id = renderer_started(&mut h, &started);
+    renderer_started(&mut h, &started);
     let dock = &mut h.state_mut().repos[0].dock;
     let path = dock.find_tab_from(|t| t.key() == key).expect("its tab");
     dock.remove_tab(path);
-    renderer_goes(&mut h, id);
+    renderers_go(&mut h, &started);
     no_errors(&h);
 }
 
@@ -444,10 +448,10 @@ fn a_diff_moving_to_another_file_kills_the_renderer_and_draws_that_one() {
     h.state_mut().repos[0].open_tab(Tab::diff(gitem_core::repo::DiffSource::Unstaged, None));
     wait_for_label(&mut h, "Pictures");
     click(&mut h, "Pictures");
-    let id = renderer_started(&mut h, &started);
+    renderer_started(&mut h, &started);
     let other = h.query_all_by_label_contains("other.svg").last().unwrap().accesskit_node().label().unwrap().to_string();
     click(&mut h, &other);
-    renderer_goes(&mut h, id);
+    renderers_go(&mut h, &started);
     wait_for_text(&mut h, "40 × 20 px");
     no_errors(&h);
 }
@@ -468,10 +472,10 @@ fn a_diff_moving_to_a_file_with_no_pictures_kills_the_renderer() {
     h.state_mut().repos[0].open_tab(Tab::diff(gitem_core::repo::DiffSource::Unstaged, None));
     wait_for_label(&mut h, "Pictures");
     click(&mut h, "Pictures");
-    let id = renderer_started(&mut h, &started);
+    renderer_started(&mut h, &started);
     let other = h.query_all_by_label_contains("words.txt").last().unwrap().accesskit_node().label().unwrap().to_string();
     click(&mut h, &other);
-    renderer_goes(&mut h, id);
+    renderers_go(&mut h, &started);
     no_errors(&h);
 }
 
@@ -489,9 +493,15 @@ fn a_diff_going_back_to_text_kills_the_renderer() {
     h.state_mut().repos[0].open_tab(Tab::diff(gitem_core::repo::DiffSource::Unstaged, Some("back.svg".to_string())));
     wait_for_label(&mut h, "Pictures");
     click(&mut h, "Pictures");
-    let id = renderer_started(&mut h, &started);
+    renderer_started(&mut h, &started);
+    // What a file watcher does at any moment: the view reads the file again, and draws it with
+    // another renderer. Going back to Text has to end that one too.
+    h.state_mut().repos[0].data.mark_changed();
+    let seen = started.clone();
+    wait_for(&mut h, "a second renderer", move |_| seen.lock().unwrap().len() > 1);
+    renderer_started(&mut h, &started);
     click(&mut h, "Text");
-    renderer_goes(&mut h, id);
+    renderers_go(&mut h, &started);
     no_errors(&h);
 }
 
