@@ -182,6 +182,33 @@ fn failure_text(stderr: &str, stdout: &str) -> String {
     out.join("\n")
 }
 
+/// Git's output for the log, with a progress meter kept at its last reading. Git redraws a
+/// meter in place with `\r`, so a clone's output is otherwise hundreds of "Counting objects:
+/// 12% (21/177)" lines, and they fill the log's 8 KB before anything worth reading.
+pub fn squash_progress(text: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for seg in text.split(['\r', '\n']).map(str::trim_end).filter(|s| !s.is_empty()) {
+        if let Some(prev) = out.last_mut()
+            && is_progress(seg)
+            && progress_phase(prev) == progress_phase(seg)
+        {
+            *prev = seg;
+        } else {
+            out.push(seg);
+        }
+    }
+    let mut s = out.join("\n");
+    if !s.is_empty() {
+        s.push('\n');
+    }
+    s
+}
+
+/// "remote: Counting objects:" of "remote: Counting objects:  12% (21/177)": what comes before the numbers.
+fn progress_phase(line: &str) -> &str {
+    line[..line.find(|c: char| c.is_ascii_digit()).unwrap_or(line.len())].trim_end()
+}
+
 fn is_progress(line: &str) -> bool {
     let l = line.strip_prefix("remote: ").unwrap_or(line);
     ["Enumerating objects", "Counting objects", "Compressing objects", "Writing objects", "Receiving objects", "Resolving deltas", "Unpacking objects", "Delta compression", "Total "].iter().any(|p| l.starts_with(p))
@@ -584,6 +611,7 @@ impl GitExe {
             String::new()
         };
         if (opts.is_write || code != 0) && output.len() < LOG_OUTPUT_CAP {
+            let stderr = squash_progress(&stderr);
             let end = stderr.floor_char_boundary((LOG_OUTPUT_CAP - output.len()).min(stderr.len()));
             output.push_str(&stderr[..end]);
         }
@@ -659,6 +687,13 @@ fn display_arg(a: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_progress_meter_is_kept_at_its_last_reading() {
+        let raw = "remote: Enumerating objects: 177, done.\nremote: Counting objects:   0% (1/177)        \rremote: Counting objects:  50% (89/177)        \rremote: Counting objects: 100% (177/177), done.        \nremote: Compressing objects:   1% (2/116)\nremote: Compressing objects: 100% (116/116), done.\nReceiving objects:  10% (18/177), 1.00 MiB | 2.00 MiB/s\rReceiving objects: 100% (177/177), 3.10 MiB | 2.00 MiB/s, done.\nTo https://example.invalid/r.git\n   1a2b3c4..5d6e7f8  main -> main\n";
+        assert_eq!(squash_progress(raw), "remote: Enumerating objects: 177, done.\nremote: Counting objects: 100% (177/177), done.\nremote: Compressing objects: 100% (116/116), done.\nReceiving objects: 100% (177/177), 3.10 MiB | 2.00 MiB/s, done.\nTo https://example.invalid/r.git\n   1a2b3c4..5d6e7f8  main -> main\n");
+        assert_eq!(squash_progress(""), "");
+    }
 
     #[test]
     fn reads_the_version_line_of_each_platform() {

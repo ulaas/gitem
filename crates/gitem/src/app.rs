@@ -3025,6 +3025,15 @@ impl GitemApp {
     }
 
     fn status_bar(&mut self, ui: &mut Ui, out: &mut Vec<Action>) {
+        /// A label cut short to leave `reserve` points after it, for the buttons that follow it.
+        fn label_leaving(ui: &mut Ui, text: RichText, reserve: f32) -> egui::Response {
+            let w = (ui.available_width() - reserve).max(0.0);
+            ui.scope(|ui| {
+                ui.set_max_width(w);
+                ui.add(egui::Label::new(text).truncate())
+            })
+            .inner
+        }
         let p = self.pal.clone();
         let across = (self.repos.len() > 1).then(|| across_open(&self.repos));
         let mut go_to = None;
@@ -3032,7 +3041,7 @@ impl GitemApp {
             if let Some(g) = &self.global_running {
                 ui.horizontal(|ui| {
                     ui.add(spinner(13.0));
-                    ui.label(format!("{}: {}", g.title, g.last_line));
+                    label_leaving(ui, RichText::new(format!("{}: {}", g.title, g.last_line)), 70.0);
                     // Nothing's on screen yet to lose: a clone that's gone wrong just stops.
                     if crate::widgets::small_button(ui, "Cancel").clicked() {
                         g.cancel.store(true, Ordering::Relaxed);
@@ -3042,63 +3051,6 @@ impl GitemApp {
             return;
         };
         ui.horizontal(|ui| {
-            if let Some(r) = &mut tab.running {
-                ui.add(spinner(13.0));
-                if r.asking_to_stop {
-                    // Only a network op leaves nothing half done when it's killed.
-                    ui.label(RichText::new("Stop git now? Files it was changing can be left half updated, and a lock left behind.").small().color(p.warn));
-                    if crate::widgets::small_button(ui, "Stop it").clicked() {
-                        r.cancel.store(true, Ordering::Relaxed);
-                        r.asking_to_stop = false;
-                    }
-                    if crate::widgets::small_button(ui, "Keep waiting").clicked() {
-                        r.asking_to_stop = false;
-                    }
-                } else {
-                    ui.add(egui::Label::new(RichText::new(format!("{}: {}", r.title, r.last_line)).small()).truncate());
-                    if r.network {
-                        if crate::widgets::small_button(ui, "Cancel").clicked() {
-                            r.cancel.store(true, Ordering::Relaxed);
-                        }
-                    } else if r.started.elapsed() >= CANCEL_OFFERED_AFTER {
-                        // A hook that never returns would otherwise hold up everything behind it.
-                        if crate::widgets::small_button(ui, "Cancel…").clicked() {
-                            r.asking_to_stop = true;
-                        }
-                    } else {
-                        ctx_repaint_at(ui, CANCEL_OFFERED_AFTER.saturating_sub(r.started.elapsed()));
-                    }
-                }
-                if !tab.queue.is_empty() {
-                    ui.label(RichText::new(format!("+{} queued", tab.queue.len())).small().color(p.dim));
-                }
-            } else if tab.queue.front().is_some_and(|q| q.op.network) && tab.quiet.is_some() {
-                ui.add(spinner(13.0));
-                ui.label(RichText::new(format!("{}: waiting for the background fetch to finish", tab.queue[0].op.title)).small());
-            } else if let Some(note) = tab.fetch_note.as_ref().filter(|_| self.settings.auto_fetch_minutes > 0) {
-                // Being offline isn't worth a dialog every few minutes.
-                let first = note.lines().next().unwrap_or("");
-                let retry = tab.fetch_wait(self.settings.auto_fetch_minutes).map_or(0, |w| w.as_secs() / 60 + 1);
-                ui.label(RichText::new(format!("Background fetch failed, trying again in about {retry} min")).small().color(p.warn)).on_hover_text(first);
-            } else if let Some(g) = &self.global_running {
-                ui.add(spinner(13.0));
-                ui.add(egui::Label::new(RichText::new(format!("{}: {}", g.title, g.last_line)).small()).truncate());
-                if crate::widgets::small_button(ui, "Cancel").clicked() {
-                    g.cancel.store(true, Ordering::Relaxed);
-                }
-            } else if !tab.data.last_blame.is_empty() && matches!(tab.dock.find_active_focused(), Some((_, Tab::File(_)))) {
-                ui.add(egui::Label::new(RichText::new(&tab.data.last_blame).small().color(p.dim)).truncate());
-            } else {
-                let last = tab.repo.git.log.lock().ok().and_then(|l| l.iter().rev().find(|e| e.is_write).map(|e| (e.command.clone(), e.code)));
-                if let Some((c, code)) = last {
-                    ui.label(RichText::new(if code == 0 { chrome::icon::CHECK } else { chrome::icon::X }).small().color(if code == 0 { p.good } else { p.danger }));
-                    // The rest of what's been run is in the Console.
-                    let r = ui.add(egui::Label::new(RichText::new(c).small().color(p.faint).monospace()).truncate().sense(Sense::click()));
-                    if r.on_hover_text("Open the Console, which has every command gitem has run").clicked() {
-                        out.push(Action::OpenTab(Tab::Console(Box::default())));
-                    }
-                }
-            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if self.settings.ide_mode {
                     let r = ui.add(egui::Label::new(RichText::new(format!("{} IDE", chrome::icon::CODE)).small().color(p.accent)).sense(Sense::click()));
@@ -3158,6 +3110,67 @@ impl GitemApp {
                     .response
                     .on_hover_text("Open repositories, as last read. Choosing one goes to it.");
                 }
+                // The messages get what's left, so a long one is cut short instead of running under these.
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    if let Some(r) = &mut tab.running {
+                        ui.add(spinner(13.0));
+                        if r.asking_to_stop {
+                            // Only a network op leaves nothing half done when it's killed.
+                            label_leaving(ui, RichText::new("Stop git now? Files it was changing can be left half updated, and a lock left behind.").small().color(p.warn), 170.0);
+                            if crate::widgets::small_button(ui, "Stop it").clicked() {
+                                r.cancel.store(true, Ordering::Relaxed);
+                                r.asking_to_stop = false;
+                            }
+                            if crate::widgets::small_button(ui, "Keep waiting").clicked() {
+                                r.asking_to_stop = false;
+                            }
+                        } else {
+                            let after = if tab.queue.is_empty() { 0.0 } else { 80.0 } + if r.network || r.started.elapsed() >= CANCEL_OFFERED_AFTER { 70.0 } else { 0.0 };
+                            label_leaving(ui, RichText::new(format!("{}: {}", r.title, r.last_line)).small(), after);
+                            if r.network {
+                                if crate::widgets::small_button(ui, "Cancel").clicked() {
+                                    r.cancel.store(true, Ordering::Relaxed);
+                                }
+                            } else if r.started.elapsed() >= CANCEL_OFFERED_AFTER {
+                                // A hook that never returns would otherwise hold up everything behind it.
+                                if crate::widgets::small_button(ui, "Cancel…").clicked() {
+                                    r.asking_to_stop = true;
+                                }
+                            } else {
+                                ctx_repaint_at(ui, CANCEL_OFFERED_AFTER.saturating_sub(r.started.elapsed()));
+                            }
+                        }
+                        if !tab.queue.is_empty() {
+                            ui.label(RichText::new(format!("+{} queued", tab.queue.len())).small().color(p.dim));
+                        }
+                    } else if tab.queue.front().is_some_and(|q| q.op.network) && tab.quiet.is_some() {
+                        ui.add(spinner(13.0));
+                        ui.add(egui::Label::new(RichText::new(format!("{}: waiting for the background fetch to finish", tab.queue[0].op.title)).small()).truncate());
+                    } else if let Some(note) = tab.fetch_note.as_ref().filter(|_| self.settings.auto_fetch_minutes > 0) {
+                        // Being offline isn't worth a dialog every few minutes.
+                        let first = note.lines().next().unwrap_or("");
+                        let retry = tab.fetch_wait(self.settings.auto_fetch_minutes).map_or(0, |w| w.as_secs() / 60 + 1);
+                        ui.add(egui::Label::new(RichText::new(format!("Background fetch failed, trying again in about {retry} min")).small().color(p.warn)).truncate()).on_hover_text(first);
+                    } else if let Some(g) = &self.global_running {
+                        ui.add(spinner(13.0));
+                        label_leaving(ui, RichText::new(format!("{}: {}", g.title, g.last_line)).small(), 70.0);
+                        if crate::widgets::small_button(ui, "Cancel").clicked() {
+                            g.cancel.store(true, Ordering::Relaxed);
+                        }
+                    } else if !tab.data.last_blame.is_empty() && matches!(tab.dock.find_active_focused(), Some((_, Tab::File(_)))) {
+                        ui.add(egui::Label::new(RichText::new(&tab.data.last_blame).small().color(p.dim)).truncate());
+                    } else {
+                        let last = tab.repo.git.log.lock().ok().and_then(|l| l.iter().rev().find(|e| e.is_write).map(|e| (e.command.clone(), e.code)));
+                        if let Some((c, code)) = last {
+                            ui.label(RichText::new(if code == 0 { chrome::icon::CHECK } else { chrome::icon::X }).small().color(if code == 0 { p.good } else { p.danger }));
+                            // The rest of what's been run is in the Console.
+                            let r = ui.add(egui::Label::new(RichText::new(c).small().color(p.faint).monospace()).truncate().sense(Sense::click()));
+                            if r.on_hover_text("Open the Console, which has every command gitem has run").clicked() {
+                                out.push(Action::OpenTab(Tab::Console(Box::default())));
+                            }
+                        }
+                    }
+                });
             });
         });
         if let Some(i) = go_to {

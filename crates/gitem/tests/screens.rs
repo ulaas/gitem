@@ -821,6 +821,28 @@ fn scene_set(out: &Out, theme: ThemeChoice) {
         }
         out.save(&mut h, "tooltip");
     }
+    if wanted("console") {
+        // Cards for what ran, a failure, a long output folded, and a command too long for the status bar.
+        let mut h = f.harness(set, vec![]);
+        open(&mut h, Tab::Console(Box::default()));
+        quiet(&mut h);
+        {
+            use gitem_core::runner::LogEntry;
+            let root = h.state().repos[0].repo.root.display().to_string();
+            let mut log = h.state().repos[0].repo.git.log.lock().unwrap();
+            log.clear();
+            let e = |command: &str, code: i32, millis: u128, output: &str| LogEntry { command: command.into(), cwd: root.clone(), code, millis, output: output.into(), is_write: true };
+            log.push_back(e("git fetch --prune origin", 0, 1830, &gitem_core::runner::squash_progress("remote: Counting objects:   1% (2/177)   \rremote: Counting objects: 100% (177/177), done.\nReceiving objects:  50% (89/177)\rReceiving objects: 100% (177/177), 3.10 MiB | 2.00 MiB/s, done.\nFrom https://example.invalid/r\n   1a2b3c4..5d6e7f8  main       -> origin/main\n")));
+            log.push_back(e("git switch feature/parser", 1, 42, "error: Your local changes to the following files would be overwritten by checkout:\n\tsrc/lib.rs\nPlease commit your changes or stash them before you switch branches.\nAborting\n"));
+            let long: Vec<String> = (1..=30).map(|i| format!("a{i:02}f3c1 Change number {i}")).collect();
+            log.push_back(e("git log --oneline -30", 0, 12, &(long.join("\n") + "\n")));
+            log.push_back(e("git commit -F - --cleanup=strip --author \"Someone Somewhere <someone@example.invalid>\" -- src/lib.rs src/parser/mod.rs src/parser/tokens.rs src/parser/expressions.rs README.md", 0, 230, "[main 9f8e7d6] Tidy the parser\n 5 files changed, 42 insertions(+), 17 deletions(-)\n"));
+        }
+        quiet(&mut h);
+        h.set_size(vec2(900.0, 900.0));
+        quiet(&mut h);
+        out.save(&mut h, "console");
+    }
     if wanted("grep") {
         let mut h = f.harness(set, vec![]);
         h.state_mut().repos[0].open_tab(Tab::Grep(Box::new(gitem::views::find::FindView::looking_for("println", None))));
