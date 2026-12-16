@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.3 (2026-12-16)
+
+Fixed:
+
+- Find in a diff or a file stays on the match it was at when the view is read again, as it is whenever files change on disk. It went back to the first match and scrolled there.
+
 ## 0.10.2 (2026-12-16)
 
 - Each command in the **Console** is a card: a strip down its edge says whether it worked, the time it took is on the right, and git's output is in monospace on its own block. Output longer than 12 lines is folded behind **Show all**.
