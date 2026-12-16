@@ -19,6 +19,8 @@ pub(super) struct LineFind {
     worker: Task<Vec<usize>>,
     hits: Vec<usize>,
     pos: usize,
+    /// The row of the current match across a [`LineFind::refresh`], to stay on it.
+    keep: Option<usize>,
 }
 
 fn pattern(query: &str, case: bool, regex: bool) -> Result<Regex, String> {
@@ -27,11 +29,23 @@ fn pattern(query: &str, case: bool, regex: bool) -> Result<Regex, String> {
 }
 
 impl LineFind {
+    /// Starts over from the first match: for another query, file or layout.
     pub fn invalidate(&mut self) {
         self.dirty = true;
         self.hits.clear();
         self.pos = 0;
+        self.keep = None;
         self.worker.error = None;
+    }
+
+    /// The same text read again, as after a refresh of the repository's status: searches it
+    /// again but stays on the match it was at, and leaves the view where it is. Starting over
+    /// would throw someone stepping through matches back to the first every time a file
+    /// watcher fires.
+    pub fn refresh(&mut self) {
+        let keep = self.hits.get(self.pos).copied().or(self.keep);
+        self.invalidate();
+        self.keep = keep;
     }
 
     pub fn toggle(&mut self) {
@@ -64,8 +78,11 @@ impl LineFind {
                 self.worker.value = None;
                 self.worker.error = None;
             } else if let Some(rows) = self.worker.value.take() {
+                let kept = self.keep.take();
+                self.pos = kept.map_or(0, |row| rows.partition_point(|&r| r < row).min(rows.len().saturating_sub(1)));
+                // Still on the match it was at: the view is already there.
+                reveal = kept.is_none_or(|row| rows.get(self.pos) != Some(&row));
                 self.hits = rows;
-                reveal = true;
             }
         }
         ui.horizontal_wrapped(|ui| {

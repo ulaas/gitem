@@ -900,6 +900,11 @@ fn find_in_a_diff_counts_and_moves_through_matches() {
     wait_for_text(&mut h, "1 of 2");
     click(&mut h, "Next match");
     wait_for_text(&mut h, "2 of 2");
+    // A refresh reads the same diff again, as a file watcher does at any moment: the find
+    // stays on the match it was at, and doesn't go back to the first.
+    h.state_mut().repos[0].data.mark_changed();
+    settle(&mut h);
+    wait_for_text(&mut h, "2 of 2");
     click(&mut h, "Next match");
     wait_for_text(&mut h, "1 of 2");
 }

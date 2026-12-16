@@ -326,7 +326,7 @@ impl FileView {
         let pal = cx.pal.clone();
         let code_lens = *self.code_lens.get_or_insert(cx.settings.code_lens);
         if self.data.poll() {
-            self.find.invalidate();
+            self.find.refresh();
         }
         // Once the file's here, which may be long ago for a link to a tab already open.
         if self.data.get().is_some()

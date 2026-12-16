@@ -350,7 +350,7 @@ impl DiffView {
                 self.current_hunk = None;
                 self.long_jobs.clear();
                 self.wrapped_tops = None;
-                self.find.invalidate();
+                self.find.refresh();
                 let files = self.files.get().map_or(&[][..], |l| l.files.as_slice());
                 let at = was.as_ref().and_then(|old| files.iter().position(|f| f.new_path == old.new_path && f.old_path == old.old_path));
                 self.selected_file = at.unwrap_or(0);
@@ -364,7 +364,7 @@ impl DiffView {
         {
             loaded.prepared.insert(at, p);
             if self.selected_file == at {
-                self.find.invalidate();
+                self.find.refresh();
             }
         }
         let live = matches!(self.src, DiffSource::Unstaged | DiffSource::Staged | DiffSource::WorkingVsHead | DiffSource::WorkingVs(_) | DiffSource::Untracked);
