@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.2 (2026-12-16)
+
+- Each command in the **Console** is a card: a strip down its edge says whether it worked, the time it took is on the right, and git's output is in monospace on its own block. Output longer than 12 lines is folded behind **Show all**.
+- Git's progress meters are kept at their last reading in the Console, in place of hundreds of "Counting objects" lines.
+
+Fixed:
+
+- A long message in the status bar is cut short instead of running under the branch and counts on its right.
+
 ## 0.10.1 (2026-12-15)
 
 Fixed:
