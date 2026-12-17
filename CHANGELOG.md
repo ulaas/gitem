@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0 (2026-12-17)
+
+- Group changed files by kind: Rust, C and C++, Web, Python, Docs, Build and CI and more. The stack button beside a list's filter turns it on and orders the groups by name, most files first or fewest first. It works in **Changes**, in a commit's files in Details and in the file list beside a diff, and one choice covers all three.
+- In **Changes** a group's heading stages or unstages everything in it, and a click closes it. With the tree on, each group has a tree of its own.
+- The graph's search finds commits by hash: four or more hex characters match every loaded commit whose hash starts with them. The match that Next and Previous are on is outlined.
+- A closed folder in the Changes tree offers Discard, as an open one does.
+
 ## 0.10.3 (2026-12-16)
 
 Fixed:
