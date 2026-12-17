@@ -108,6 +108,15 @@ impl ThemeChoice {
     }
 }
 
+/// The order the groups of a grouped file list come in.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, Default)]
+pub enum GroupSort {
+    #[default]
+    Name,
+    MostFiles,
+    FewestFiles,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Settings {
@@ -264,6 +273,10 @@ pub struct Settings {
     pub find_on_type: bool,
     /// The Changes list groups files by folder rather than listing them flat.
     pub changes_tree: bool,
+    /// Lists of changed files are grouped by what kind of work a file belongs to.
+    pub files_grouped: bool,
+    /// The order those groups come in.
+    pub files_group_sort: GroupSort,
     /// Open tabs per repository, restored next time.
     pub session_tabs: std::collections::HashMap<String, Vec<String>>,
     /// Tab arrangement per repository, including splits.
@@ -403,6 +416,8 @@ impl Default for Settings {
             graph_layout: None,
             palette_recent: Vec::new(),
             changes_tree: false,
+            files_grouped: false,
+            files_group_sort: GroupSort::Name,
             sidebar_files: false,
             find_max_file_mb: 50,
             find_threads: 0,

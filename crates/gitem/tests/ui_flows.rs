@@ -1504,6 +1504,109 @@ fn changes_list_is_flat_until_the_tree_is_turned_on() {
 }
 
 #[test]
+fn changed_files_group_by_kind_when_asked() {
+    use gitem_core::settings::GroupSort;
+    let f = Fx::new();
+    sample_history(&f);
+    f.write("src/main.rs", "1\n");
+    f.write("src/app.rs", "2\n");
+    f.write("site/index.html", "3\n");
+    let mut h = harness(&f);
+    settle(&mut h);
+    h.state_mut().repos[0].open_tab(Tab::changes());
+    pump_for_label(&mut h, "src/main.rs");
+    assert!(h.query_by_label("Rust").is_none(), "one list until groups are asked for");
+
+    click(&mut h, "Group files");
+    click(&mut h, "Group by kind");
+    assert!(h.state().settings.files_grouped, "the choice is kept in settings");
+    pump_for_label(&mut h, "Rust");
+    pump_for_label(&mut h, "Web");
+    let top = |h: &Harness<GitemApp>, label: &str| h.get_by_label(label).rect().top();
+    assert!(top(&h, "Rust") < top(&h, "Web"), "by name to begin with");
+
+    click(&mut h, "Fewest files first");
+    assert_eq!(h.state().settings.files_group_sort, GroupSort::FewestFiles);
+    h.step();
+    assert!(top(&h, "Web") < top(&h, "Rust"), "one web file comes before two of Rust");
+    h.key_press(egui::Key::Escape);
+    h.step();
+
+    click(&mut h, "Rust");
+    assert!(h.query_by_label("src/main.rs").is_none(), "closing a group hides its files");
+    assert!(h.query_by_label("site/index.html").is_some(), "and nothing else");
+    click(&mut h, "Rust");
+    assert!(h.query_by_label("src/main.rs").is_some());
+
+    h.get_by_label("Rust").click_secondary();
+    h.step();
+    h.step();
+    click(&mut h, "Stage 2 files");
+    wait_for(&mut h, "group staged", || f.git(&["diff", "--cached", "--name-only"]).lines().count() == 2);
+    let staged = f.git(&["diff", "--cached", "--name-only"]);
+    assert!(staged.contains("src/main.rs") && staged.contains("src/app.rs") && !staged.contains("index.html"), "{staged}");
+    no_errors(&h);
+}
+
+#[test]
+fn a_folder_under_a_group_stages_only_that_groups_files() {
+    let f = Fx::new();
+    sample_history(&f);
+    f.write("src/code.rs", "1\n");
+    f.write("src/look.css", "2\n");
+    let mut h = harness(&f);
+    h.state_mut().settings.changes_tree = true;
+    h.state_mut().settings.files_grouped = true;
+    settle(&mut h);
+    h.state_mut().repos[0].open_tab(Tab::changes());
+    pump_for_label(&mut h, "Rust");
+    pump_for_label(&mut h, "src/look.css");
+
+    // The folder shows twice, once under each group. Rust comes first by name.
+    assert_eq!(h.query_all_by_label("src").count(), 2);
+    h.query_all_by_label("src").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click_secondary();
+    h.step();
+    h.step();
+    click(&mut h, "Stage 1 file");
+    wait_for(&mut h, "the folder's Rust staged", || !f.git(&["diff", "--cached", "--name-only"]).is_empty());
+    settle(&mut h);
+    assert_eq!(f.git(&["diff", "--cached", "--name-only"]).trim(), "src/code.rs", "the stylesheet in the same folder is another group's");
+    no_errors(&h);
+}
+
+#[test]
+fn a_commits_files_group_in_details_and_in_its_diff() {
+    let f = Fx::new();
+    sample_history(&f);
+    f.write("src/code.rs", "1\n");
+    f.write("src/more.rs", "2\n");
+    f.write("site/index.html", "3\n");
+    f.commit("three kinds");
+    let mut h = harness_with(&f, gitem_core::settings::Settings { details_on_open: false, files_grouped: true, ..Default::default() });
+    settle(&mut h);
+    let head = f.git(&["rev-parse", "HEAD"]);
+    let ctx = h.ctx.clone();
+    h.state_mut().apply_action(&ctx, Action::Inspect(head.trim().to_string()));
+    pump_for_label(&mut h, "Open all");
+    pump_for_label(&mut h, "Rust");
+    pump_for_label(&mut h, "Web");
+    assert!(h.query_by_label("src/code.rs").is_some());
+    click(&mut h, "Rust");
+    assert!(h.query_by_label("src/code.rs").is_none(), "closing a group hides its files");
+    assert!(h.query_by_label("site/index.html").is_some(), "and nothing else");
+    click(&mut h, "Rust");
+    pump_for_label(&mut h, "src/code.rs");
+
+    click(&mut h, "Open all");
+    let t = Instant::now();
+    while h.query_all_by_label("Web").count() < 2 {
+        h.step();
+        assert!(t.elapsed() < PATIENCE, "the diff's file list has no groups");
+    }
+    no_errors(&h);
+}
+
+#[test]
 fn a_folder_in_the_changes_tree_stages_and_unstages_as_one() {
     let f = Fx::new();
     sample_history(&f);

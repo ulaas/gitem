@@ -8,15 +8,17 @@ use egui::{RichText, Ui, vec2};
 use gitem_core::model::*;
 use gitem_core::ops;
 use gitem_core::repo::DiffSource;
+use gitem_core::settings::GroupSort;
 use gitem_core::{ai, cred};
 
 use crate::action::{Action, Cx};
 use crate::chrome::{self, icon};
+use crate::filegroups::{self, Kind};
 use crate::forms;
 use crate::menus;
 use crate::task::Task;
 use crate::views::Tab;
-use crate::views::changes_tree::{self, Node, Row, RowKind};
+use crate::views::changes_tree::{Node, Row, RowKind};
 use crate::views::diffview::DiffView;
 use crate::widgets::*;
 
@@ -87,14 +89,48 @@ enum Line {
     File(Section, usize),
     /// A position in the section's tree rows.
     Tree(Section, usize),
+    /// A group's heading: its kind, how many files, and whether it's open.
+    Group(Section, Kind, usize, bool),
+    /// A position in the status list, for a file under a group's heading.
+    Grouped(Section, usize),
 }
 
 /// The list as worked out from the status, kept until something it depends on changes.
 struct ListCache {
-    key: (u64, String, bool, u64),
+    key: (u64, String, bool, u64, Option<GroupSort>),
     lines: Vec<Line>,
     trees: [Vec<Row>; 3],
     shown: [usize; 3],
+    /// With groups shown as trees, where each group's rows end in the section's, and its kind.
+    groups: [Vec<(usize, Kind)>; 3],
+    /// And every folder those trees have, open or not.
+    folders: Option<[Vec<String>; 3]>,
+}
+
+impl ListCache {
+    /// The group a tree row is under, when the list is grouped.
+    fn group_of(&self, section: Section, row: usize) -> Option<Kind> {
+        self.groups[section as usize].iter().find(|(end, _)| row < *end).map(|g| g.1)
+    }
+}
+
+/// Which files a folder's actions reach. A folder in a filtered or grouped list shows fewer
+/// files than it holds, so there an action names exactly those and not the folder.
+struct FolderScope<'a> {
+    filter: &'a str,
+    kind: Option<Kind>,
+}
+
+impl FolderScope<'_> {
+    fn exact(&self) -> bool {
+        !self.filter.is_empty() || self.kind.is_some()
+    }
+
+    /// The folder's files in this list, whether or not the folder is open.
+    fn files<'s>(&self, st: &'s RepoStatus, section: Section, folder: &str) -> Vec<&'s StatusEntry> {
+        let (inside, needle) = (format!("{folder}/"), self.filter.to_lowercase());
+        st.entries.iter().filter(|e| e.path.starts_with(&inside) && section.holds(e) && (needle.is_empty() || e.path.to_lowercase().contains(&needle)) && self.kind.is_none_or(|k| filegroups::kind_of(&e.path) == k)).collect()
+    }
 }
 
 /// How long typing can pause before the draft goes to disk.
@@ -152,6 +188,8 @@ pub struct ChangesView {
     /// Closed folders in the tree, per section: everything starts open, so a change
     /// never hides inside a folder nobody chose to close.
     collapsed: [HashSet<String>; 3],
+    /// Closed groups, by section.
+    closed_groups: HashSet<(usize, Kind)>,
     /// What the box held when the AI was asked. Anything else there since is the user's.
     ai_asked_with: String,
     /// The AI's message, when the user has typed in the box since asking for it.
@@ -483,6 +521,7 @@ impl ChangesView {
                 if chrome::icon_button(ui, icon::TREE_VIEW, "Show as tree", "Group changed files by folder", as_tree, &p).clicked() {
                     cx.out.push(Action::Settings(Box::new(move |s| s.changes_tree = !as_tree)));
                 }
+                filegroups::button(ui, cx.settings, cx.out, &p);
                 ui.add(crate::widgets::input(&mut self.filter).hint_text("Filter files").desired_width(f32::INFINITY));
             });
         });
@@ -501,7 +540,7 @@ impl ChangesView {
             });
             if let Some(warning) = info.warning { ui.colored_label(p.warn, warning); }
         }
-        self.update_list(cx.data.status_gen, st, as_tree);
+        self.update_list(cx.data.status_gen, st, as_tree, cx.settings.files_grouped.then_some(cx.settings.files_group_sort));
         let menu_key = self.keyboard(ui, cx, st, beside);
         self.batch_bar(ui, cx, st);
         ui.add_space(2.0);
@@ -549,20 +588,59 @@ impl ChangesView {
     fn line(&mut self, ui: &mut Ui, cx: &mut Cx, st: &RepoStatus, list: &ListCache, at: usize, picked: &mut Option<Current>, menu_key: bool) {
         match list.lines[at] {
             Line::Heading(section) => self.heading(ui, cx, st, section, list.shown[section as usize]),
-            Line::File(section, index) => {
+            Line::Group(section, kind, count, open) => self.group_row(ui, cx, st, section, kind, count, open),
+            Line::File(section, index) | Line::Grouped(section, index) => {
                 let Some(e) = st.entries.get(index) else {
                     ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), egui::Sense::hover());
                     return;
                 };
+                // Under a group's heading a file is set in, with its whole path still.
+                let leaf = matches!(list.lines[at], Line::Grouped(..)).then_some((filegroups::DEPTH, e.path.as_str()));
                 let current = self.current.clone();
                 let mut rows = RowState { selected: &mut self.selected, current: current.as_ref(), picked, menu_key };
                 match section {
-                    Section::Conflicts => conflict_row(ui, cx, e, None, &mut rows),
-                    Section::Staged => staged_row(ui, cx, e, st, &mut rows, None),
-                    Section::Unstaged => unstaged_row(ui, cx, e, &mut rows, None),
+                    Section::Conflicts => conflict_row(ui, cx, e, leaf, &mut rows),
+                    Section::Staged => staged_row(ui, cx, e, st, &mut rows, leaf),
+                    Section::Unstaged => unstaged_row(ui, cx, e, &mut rows, leaf),
                 }
             }
-            Line::Tree(section, row) => self.tree_row(ui, cx, st, &list.trees[section as usize], section, row, picked, menu_key),
+            Line::Tree(section, row) => self.tree_row(ui, cx, st, list, section, row, picked, menu_key),
+        }
+    }
+
+    /// A group's heading among the files: a click closes or opens it, and its button or menu
+    /// stages or unstages everything in it that the list shows.
+    #[allow(clippy::too_many_arguments)]
+    fn group_row(&mut self, ui: &mut Ui, cx: &mut Cx, st: &RepoStatus, section: Section, kind: Kind, count: usize, open: bool) {
+        let p = cx.pal.clone();
+        let (_, resp) = filegroups::heading(ui, ("changes groups", section as usize), kind, count, open, &p);
+        let needle = self.filter.to_lowercase();
+        let files = || st.entries.iter().filter(|e| section.holds(e) && (needle.is_empty() || e.path.to_lowercase().contains(&needle)) && filegroups::kind_of(&e.path) == kind);
+        let n = plural(count, "file", "files");
+        let name = match section {
+            Section::Staged => format!("Unstage {n} in {}", kind.label()),
+            _ => format!("Stage {n} in {}", kind.label()),
+        };
+        let mut act = section != Section::Conflicts && crate::widgets::row_button(ui, &resp, if section == Section::Staged { icon::MINUS } else { icon::PLUS }, &name, false, &p);
+        if resp.clicked() {
+            if !self.closed_groups.remove(&(section as usize, kind)) {
+                self.closed_groups.insert((section as usize, kind));
+            }
+            self.fold_gen += 1;
+        }
+        if section != Section::Conflicts {
+            resp.context_menu(|ui| {
+                if ui.button(if section == Section::Staged { format!("Unstage {n}") } else { format!("Stage {n}") }).clicked() {
+                    act = true;
+                    ui.close();
+                }
+            });
+        }
+        if act {
+            match section {
+                Section::Staged => cx.run(ops::unstage_paths(&files().flat_map(paths_to_unstage).collect::<Vec<_>>(), !st.head_sha.is_empty())),
+                _ => cx.run(ops::stage_paths(&files().map(|e| e.path.clone()).collect::<Vec<_>>())),
+            }
         }
     }
 
@@ -654,12 +732,12 @@ impl ChangesView {
 
     /// Worked out when the status, the filter or a folder changes, not on every frame: at
     /// 100,000 files that alone would be most of a frame.
-    fn update_list(&mut self, status_gen: u64, st: &RepoStatus, as_tree: bool) {
-        if self.list.as_ref().is_some_and(|l| l.key.0 == status_gen && l.key.1 == self.filter && l.key.2 == as_tree && l.key.3 == self.fold_gen) {
+    fn update_list(&mut self, status_gen: u64, st: &RepoStatus, as_tree: bool, grouping: Option<GroupSort>) {
+        if self.list.as_ref().is_some_and(|l| l.key.0 == status_gen && l.key.1 == self.filter && l.key.2 == as_tree && l.key.3 == self.fold_gen && l.key.4 == grouping) {
             return;
         }
         let f = self.filter.clone();
-        let key = (status_gen, f.clone(), as_tree, self.fold_gen);
+        let key = (status_gen, f.clone(), as_tree, self.fold_gen, grouping);
         if !self.selected.is_empty() {
             let paths: HashSet<_> = st.entries.iter().map(|e| e.path.as_str()).collect();
             self.selected.retain(|s| paths.contains(s.as_str()));
@@ -670,6 +748,8 @@ impl ChangesView {
         let needle = f.to_lowercase();
         let matches = |e: &StatusEntry| needle.is_empty() || e.path.to_lowercase().contains(&needle);
         let (mut lines, mut trees, mut shown) = (Vec::new(), [Vec::new(), Vec::new(), Vec::new()], [0, 0, 0]);
+        let mut groups = [Vec::new(), Vec::new(), Vec::new()];
+        let mut folders = (as_tree && grouping.is_some()).then(|| [Vec::new(), Vec::new(), Vec::new()]);
         for section in Section::ALL {
             let i = section as usize;
             let files: Vec<usize> = st.entries.iter().enumerate().filter(|(_, e)| section.holds(e) && matches(e)).map(|(n, _)| n).collect();
@@ -678,16 +758,46 @@ impl ChangesView {
             if section != Section::Conflicts || !files.is_empty() {
                 lines.push(Line::Heading(section));
             }
+            // A filter looks for files, so nothing it finds stays hidden in a closed folder or group.
+            let closed_folders = if f.is_empty() { Some(&self.collapsed[i]) } else { None };
+            // Conflicts stay one list: there are few, and each has to be dealt with whatever its kind.
+            if let Some(sort) = grouping.filter(|_| section != Section::Conflicts) {
+                let path = |n: &usize| (*n, st.entries[*n].path.as_str());
+                for g in filegroups::group(files.iter().map(path), sort) {
+                    let open = !f.is_empty() || !self.closed_groups.contains(&(i, g.kind));
+                    lines.push(Line::Group(section, g.kind, g.items.len(), open));
+                    if !as_tree {
+                        if open {
+                            lines.extend(g.items.iter().map(|n| Line::Grouped(section, *n)));
+                        }
+                        continue;
+                    }
+                    // Each group is a tree of its own, under its heading.
+                    let node = Node::build(g.items.iter().map(path));
+                    if let Some(all) = &mut folders {
+                        all[i].extend(node.folders());
+                    }
+                    if open {
+                        let start = trees[i].len();
+                        trees[i].extend(node.rows(closed_folders).into_iter().map(|mut r| {
+                            r.depth += filegroups::DEPTH;
+                            r
+                        }));
+                        lines.extend((start..trees[i].len()).map(|row| Line::Tree(section, row)));
+                    }
+                    groups[i].push((trees[i].len(), g.kind));
+                }
+                continue;
+            }
             match self.tree.as_ref().filter(|_| as_tree) {
                 Some(tree) => {
-                    // A filter looks for files, so nothing it finds stays hidden in a closed folder.
-                    trees[i] = tree.nodes[i].rows(if f.is_empty() { Some(&self.collapsed[i]) } else { None });
+                    trees[i] = tree.nodes[i].rows(closed_folders);
                     lines.extend((0..trees[i].len()).map(|row| Line::Tree(section, row)));
                 }
                 None => lines.extend(files.into_iter().map(|n| Line::File(section, n))),
             }
         }
-        self.list = Some(ListCache { key, lines, trees, shown });
+        self.list = Some(ListCache { key, lines, trees, shown, groups, folders });
     }
 
     /// Rebuild the trees only when the status or the filter changed.
@@ -735,19 +845,24 @@ impl ChangesView {
             self.fold_gen += 1;
             if any_closed {
                 self.collapsed.iter_mut().for_each(HashSet::clear);
-            } else if let Some(tree) = &self.tree {
-                for (closed, node) in self.collapsed.iter_mut().zip(&tree.nodes) {
-                    closed.extend(node.folders());
+            } else {
+                // Grouped, each group has a tree of its own, with folders of its own.
+                let grouped = self.list.as_ref().and_then(|l| l.folders.as_ref());
+                for i in 0..3 {
+                    match (grouped.filter(|_| i != Section::Conflicts as usize), &self.tree) {
+                        (Some(all), _) => self.collapsed[i].extend(all[i].iter().cloned()),
+                        (None, Some(tree)) => self.collapsed[i].extend(tree.nodes[i].folders()),
+                        (None, None) => {}
+                    }
                 }
             }
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn tree_row(&mut self, ui: &mut Ui, cx: &mut Cx, st: &RepoStatus, rows: &[Row], section: Section, at: usize, picked: &mut Option<Current>, menu_key: bool) {
+    fn tree_row(&mut self, ui: &mut Ui, cx: &mut Cx, st: &RepoStatus, list: &ListCache, section: Section, at: usize, picked: &mut Option<Current>, menu_key: bool) {
         let i = section as usize;
-        let r = &rows[at];
-        let filtering = !self.filter.is_empty();
+        let r = &list.trees[i][at];
         match r.kind {
             RowKind::File(index) => {
                 let Some(e) = st.entries.get(index) else {
@@ -765,14 +880,15 @@ impl ChangesView {
             }
             RowKind::Dir { open, count } => {
                 let resp = folder_row(ui, r, open, count, cx.pal);
-                folder_buttons(ui, cx, st, &resp, section, rows, at, count, filtering);
+                let scope = FolderScope { filter: &self.filter, kind: list.group_of(section, at) };
+                folder_buttons(ui, cx, st, &resp, section, &r.path, count, &scope);
                 if resp.clicked() {
                     if !self.collapsed[i].remove(&r.path) {
                         self.collapsed[i].insert(r.path.clone());
                     }
                     self.fold_gen += 1;
                 }
-                resp.context_menu(|ui| folder_menu(ui, cx, st, section, rows, at, count, filtering));
+                resp.context_menu(|ui| folder_menu(ui, cx, st, section, &r.path, count, &scope));
             }
         }
     }
@@ -1057,8 +1173,8 @@ impl ChangesView {
 /// The file on a line of the list, if it's a file's line.
 fn line_file<'s>(list: &ListCache, st: &'s RepoStatus, line: Line) -> Option<(Section, &'s StatusEntry)> {
     match line {
-        Line::Heading(_) => None,
-        Line::File(section, n) => st.entries.get(n).map(|e| (section, e)),
+        Line::Heading(_) | Line::Group(..) => None,
+        Line::File(section, n) | Line::Grouped(section, n) => st.entries.get(n).map(|e| (section, e)),
         Line::Tree(section, row) => match list.trees[section as usize].get(row)?.kind {
             RowKind::File(n) => st.entries.get(n).map(|e| (section, e)),
             RowKind::Dir { .. } => None,
@@ -1083,19 +1199,21 @@ fn folder_row(ui: &mut Ui, r: &Row, open: bool, count: usize, p: &crate::theme::
 
 /// The folder's own hover buttons: everything in it staged or unstaged, and the changes to its
 /// tracked files discarded, after asking. New files in it are deleted one by one, from their rows.
+/// Git takes the folder itself where it can, which also keeps the command short for a folder
+/// of thousands of files.
 #[allow(clippy::too_many_arguments)]
-fn folder_buttons(ui: &mut Ui, cx: &mut Cx, st: &RepoStatus, resp: &egui::Response, section: Section, rows: &[Row], at: usize, count: usize, filtering: bool) {
+fn folder_buttons(ui: &mut Ui, cx: &mut Cx, st: &RepoStatus, resp: &egui::Response, section: Section, folder: &str, count: usize, scope: &FolderScope) {
     if section == Section::Conflicts || !ui.rect_contains_pointer(resp.rect) {
         return;
     }
     let p = cx.pal.clone();
-    let folder = rows[at].path.clone();
-    let files: Vec<&StatusEntry> = changes_tree::files_in(rows, at).into_iter().filter_map(|i| st.entries.get(i)).collect();
+    let files = scope.files(st, section, folder);
+    let targets = || if scope.exact() { files.iter().map(|e| e.path.clone()).collect() } else { vec![folder.to_string()] };
     let n = plural(count, "file", "files");
     if section == Section::Staged {
         let name = format!("Unstage {n} in {folder}");
         if crate::widgets::row_buttons(ui, resp, &[(icon::MINUS, name.as_str())], false, &p) == Some(0) {
-            let mut names: Vec<String> = if filtering { files.iter().map(|e| e.path.clone()).collect() } else { vec![folder.clone()] };
+            let mut names: Vec<String> = targets();
             // A rename into this folder from elsewhere goes back whole.
             names.extend(files.iter().filter_map(|e| e.orig_path.clone()));
             cx.run(ops::unstage_paths(&names, !st.head_sha.is_empty()));
@@ -1110,7 +1228,7 @@ fn folder_buttons(ui: &mut Ui, cx: &mut Cx, st: &RepoStatus, resp: &egui::Respon
         buttons.push((icon::ARROW_COUNTER_CLOCKWISE, discard.as_str()));
     }
     match crate::widgets::row_buttons(ui, resp, &buttons, false, &p) {
-        Some(0) => cx.run(ops::stage_paths(&if filtering { files.iter().map(|e| e.path.clone()).collect() } else { vec![folder] })),
+        Some(0) => cx.run(ops::stage_paths(&targets())),
         Some(1) => cx.confirm(
             "Discard changes",
             &format!("Discard unstaged changes in {} in {folder}? New files in it stay. The toolbar's Undo can bring them back straight afterwards.", plural(tracked.len(), "file", "files")),
@@ -1121,26 +1239,18 @@ fn folder_buttons(ui: &mut Ui, cx: &mut Cx, st: &RepoStatus, resp: &egui::Respon
     }
 }
 
-/// `rows[at]` is the folder. Git takes the folder itself where it can, which also keeps
-/// the command short for a folder of thousands of files. A filter narrows the list to
-/// fewer files than the folder holds, so then the action names exactly those.
+/// The folder's menu. As its buttons do, it names the folder to git unless the list shows
+/// only some of what's in it.
 #[allow(clippy::too_many_arguments)]
-fn folder_menu(ui: &mut Ui, cx: &mut Cx, st: &RepoStatus, section: Section, rows: &[Row], at: usize, count: usize, filtering: bool) {
-    let folder = rows[at].path.clone();
-    let targets = || -> Vec<String> {
-        if filtering {
-            changes_tree::files_in(rows, at).into_iter().filter_map(|i| st.entries.get(i)).map(|e| e.path.clone()).collect()
-        } else {
-            vec![folder.clone()]
-        }
-    };
+fn folder_menu(ui: &mut Ui, cx: &mut Cx, st: &RepoStatus, section: Section, folder: &str, count: usize, scope: &FolderScope) {
+    let targets = |files: &[&StatusEntry]| -> Vec<String> { if scope.exact() { files.iter().map(|e| e.path.clone()).collect() } else { vec![folder.to_string()] } };
     match section {
         Section::Staged => {
             if ui.button(format!("Unstage {}", plural(count, "file", "files"))).clicked() {
-                let mut names = targets();
+                let files = scope.files(st, section, folder);
+                let mut names = targets(&files);
                 // A rename into this folder from elsewhere goes back whole.
-                let inside = format!("{folder}/");
-                names.extend(st.entries.iter().filter(|e| e.is_staged() && e.path.starts_with(&inside)).filter_map(|e| e.orig_path.clone()));
+                names.extend(files.iter().filter_map(|e| e.orig_path.clone()));
                 cx.run(ops::unstage_paths(&names, !st.head_sha.is_empty()));
                 ui.close();
             }
@@ -1148,7 +1258,7 @@ fn folder_menu(ui: &mut Ui, cx: &mut Cx, st: &RepoStatus, section: Section, rows
         }
         Section::Unstaged => {
             if ui.button(format!("Stage {}", plural(count, "file", "files"))).clicked() {
-                cx.run(ops::stage_paths(&targets()));
+                cx.run(ops::stage_paths(&targets(&scope.files(st, section, folder))));
                 ui.close();
             }
             ui.separator();
@@ -1156,7 +1266,7 @@ fn folder_menu(ui: &mut Ui, cx: &mut Cx, st: &RepoStatus, section: Section, rows
         Section::Conflicts => {}
     }
     if ui.button("Copy path").clicked() {
-        cx.copy(folder.clone());
+        cx.copy(folder.to_string());
         ui.close();
     }
 }

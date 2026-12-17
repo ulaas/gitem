@@ -172,6 +172,8 @@ pub struct DiffView {
     preparing: Task<(usize, Arc<Prepared>)>,
     /// Which files match the filter, and for what filter over which load.
     filtered: Option<(String, u64, Vec<usize>)>,
+    /// The file list as groups, when that's asked for.
+    groups: crate::filegroups::Grouped,
     load_no: u64,
     /// Long lines' jobs, by hunk, line and font size. Jobs and not galleys, which are tied
     /// to the font atlas of the moment.
@@ -217,6 +219,7 @@ impl DiffView {
             files: Task::default(),
             preparing: Task::default(),
             filtered: None,
+            groups: Default::default(),
             load_no: 0,
             long_jobs: HashMap::new(),
             loaded_status_gen: u64::MAX,
@@ -442,7 +445,13 @@ impl DiffView {
 
     fn file_list(&mut self, ui: &mut Ui, cx: &mut Cx, loaded: &Loaded) {
         let p = cx.pal.clone();
-        ui.add(crate::widgets::input(&mut self.file_filter).hint_text("Filter files").desired_width(f32::INFINITY));
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 3.0;
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                crate::filegroups::button(ui, cx.settings, cx.out, &p);
+                ui.add(crate::widgets::input(&mut self.file_filter).hint_text("Filter files").desired_width(f32::INFINITY));
+            });
+        });
         if self.filtered.as_ref().is_none_or(|(q, n, _)| *q != self.file_filter || *n != self.load_no) {
             let q = self.file_filter.to_lowercase();
             let hits = loaded.rows.iter().enumerate().filter(|(_, c)| q.is_empty() || c.path.to_lowercase().contains(&q)).map(|(i, _)| i).collect();
@@ -450,20 +459,41 @@ impl DiffView {
         }
         let Some((_, _, hits)) = self.filtered.take() else { return };
         ui.spacing_mut().item_spacing.y = 0.0;
-        egui::ScrollArea::vertical().id_salt("diff-file-list").auto_shrink([false, false]).show_rows(ui, 22.0, hits.len(), |ui, range| {
+        use crate::filegroups::{self, Line};
+        // Ungrouped, every hit is a line. Grouped, headings come between them.
+        let lines = cx.settings.files_grouped.then(|| self.groups.lines((&self.file_filter, self.load_no), cx.settings.files_group_sort, || hits.iter().map(|&i| (i, loaded.rows[i].path.as_str()))));
+        let (mut picked, mut toggled) = (None, None);
+        let selected = self.selected_file;
+        egui::ScrollArea::vertical().id_salt("diff-file-list").auto_shrink([false, false]).show_rows(ui, 22.0, lines.as_ref().map_or(hits.len(), |l| l.len()), |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            for i in hits[range].iter().copied() {
+            for at in range {
+                let (i, depth) = match lines.as_ref().map(|l| l[at]) {
+                    None => (hits[at], 0),
+                    Some(Line::File(i)) => (i, filegroups::DEPTH),
+                    Some(Line::Group { kind, count, open }) => {
+                        if filegroups::heading(ui, "diff groups", kind, count, open, &p).1.clicked() {
+                            toggled = Some(kind);
+                        }
+                        continue;
+                    }
+                };
                 let ch = &loaded.rows[i];
-                if keyed_file_row(ui, ch, i == self.selected_file, &p, "diff files").on_hover_text(ch.path.as_str()).clicked() {
-                    self.selected_file = i;
-                    self.selected_lines.clear();
-                    self.scroll_to_row = None;
-                    self.scroll_to_unified = None;
-                    self.current_hunk = None;
-                    self.find.invalidate();
+                if keyed_file_row(ui, ch, i == selected, &p, "diff files", depth).on_hover_text(ch.path.as_str()).clicked() {
+                    picked = Some(i);
                 }
             }
         });
+        if let Some(kind) = toggled {
+            self.groups.toggle(kind);
+        }
+        if let Some(i) = picked {
+            self.selected_file = i;
+            self.selected_lines.clear();
+            self.scroll_to_row = None;
+            self.scroll_to_unified = None;
+            self.current_hunk = None;
+            self.find.invalidate();
+        }
         self.filtered = Some((self.file_filter.clone(), self.load_no, hits));
     }
 

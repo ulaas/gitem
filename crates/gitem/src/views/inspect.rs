@@ -54,6 +54,8 @@ pub struct InspectPanel {
     /// The pull requests the commit came in by, once someone has asked. For that commit only.
     prs: Task<Vec<gitem_core::forge::details::CommitPr>>,
     prs_for: Option<String>,
+    /// The files as groups, when that's asked for.
+    groups: crate::filegroups::Grouped,
 }
 
 fn load_details(repo: &gitem_core::Repo, sha: &str) -> Result<Details, String> {
@@ -339,29 +341,55 @@ impl InspectPanel {
             if crate::widgets::small_button(ui, "Open all").clicked() {
                 cx.diff(DiffSource::Commit(c.sha.clone()), None);
             }
+            crate::filegroups::button(ui, cx.settings, cx.out, &p);
         });
         ui.add_space(2.0);
         ui.spacing_mut().item_spacing.y = 0.0;
-        visible_rows(ui, 22.0, d.files.len(), |ui, range| {
-            for f in &d.files[range] {
-                let sel = self.selected_file.as_deref() == Some(&f.path);
-                let resp = keyed_file_row(ui, f, sel, &p, "details files").on_hover_text(&f.path);
-                if resp.clicked() {
-                    self.selected_file = Some(f.path.clone());
-                    cx.diff(DiffSource::Commit(c.sha.clone()), Some(&f.path));
+        if !cx.settings.files_grouped {
+            visible_rows(ui, 22.0, d.files.len(), |ui, range| {
+                for f in &d.files[range] {
+                    self.file_line(ui, cx, c, f, 0);
                 }
-                resp.context_menu(|ui| {
-                    if ui.button("Open changes").clicked() {
-                        cx.diff(DiffSource::Commit(c.sha.clone()), Some(&f.path));
-                        ui.close();
+            });
+            return;
+        }
+        use crate::filegroups::{self, Line};
+        let lines = self.groups.lines((&c.sha, d.files.len(), self.loaded_at), cx.settings.files_group_sort, || d.files.iter().enumerate().map(|(i, f)| (i, f.path.as_str())));
+        let mut toggled = None;
+        visible_rows(ui, 22.0, lines.len(), |ui, range| {
+            for line in &lines[range] {
+                match *line {
+                    Line::Group { kind, count, open } => {
+                        if filegroups::heading(ui, "details groups", kind, count, open, &p).1.clicked() {
+                            toggled = Some(kind);
+                        }
                     }
-                    if ui.button("Open this revision").clicked() {
-                        cx.open(Tab::file(&f.path, Some(c.sha.clone()), None));
-                        ui.close();
-                    }
-                    menus::file_menu(ui, cx, &f.path, Some(&c.sha));
-                });
+                    Line::File(i) => self.file_line(ui, cx, c, &d.files[i], filegroups::DEPTH),
+                }
             }
+        });
+        if let Some(kind) = toggled {
+            self.groups.toggle(kind);
+        }
+    }
+
+    fn file_line(&mut self, ui: &mut Ui, cx: &mut Cx, c: &Commit, f: &FileChange, depth: usize) {
+        let sel = self.selected_file.as_deref() == Some(&f.path);
+        let resp = keyed_file_row(ui, f, sel, cx.pal, "details files", depth).on_hover_text(&f.path);
+        if resp.clicked() {
+            self.selected_file = Some(f.path.clone());
+            cx.diff(DiffSource::Commit(c.sha.clone()), Some(&f.path));
+        }
+        resp.context_menu(|ui| {
+            if ui.button("Open changes").clicked() {
+                cx.diff(DiffSource::Commit(c.sha.clone()), Some(&f.path));
+                ui.close();
+            }
+            if ui.button("Open this revision").clicked() {
+                cx.open(Tab::file(&f.path, Some(c.sha.clone()), None));
+                ui.close();
+            }
+            menus::file_menu(ui, cx, &f.path, Some(&c.sha));
         });
     }
 

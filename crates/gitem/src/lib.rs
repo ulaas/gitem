@@ -12,6 +12,7 @@ pub mod macos;
 pub mod notify;
 pub mod data;
 pub mod editor;
+pub mod filegroups;
 pub mod forms;
 pub mod i18n;
 pub mod keys;

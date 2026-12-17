@@ -565,6 +565,46 @@ fn scene_set(out: &Out, theme: ThemeChoice) {
         run(&f.git, &f.root, &["checkout", "--", "src/lib.rs"]);
         std::fs::remove_file(f.root.join("src/new.rs")).unwrap();
     }
+    if wanted("groups") {
+        // Changed files grouped by kind: as a list, as trees, the button's menu, and a commit's.
+        let files = ["src/app.rs", "src/views/graph.rs", "src/views/panel.rs", "Cargo.toml", "site/index.html", "site/css/site.css", "site/js/menu.ts", "native/shim.c", "native/shim.h", "docs/guide.md", "README.md", ".github/workflows/ci.yml", "tools/release.ps1", "assets/logo.svg", "settings.json", "NOTES"];
+        for path in files {
+            std::fs::create_dir_all(f.root.join(path).parent().unwrap()).unwrap();
+            std::fs::write(f.root.join(path), format!("// {path}\nline two\n")).unwrap();
+        }
+        run(&f.git, &f.root, &["add", "src/app.rs", "Cargo.toml", "site/index.html", "docs/guide.md"]);
+        let mut h = f.harness(|s| { set(s); s.files_grouped = true; }, vec![]);
+        open(&mut h, Tab::Changes(Box::new(gitem::views::changes::ChangesView::showing("src/views/graph.rs"))));
+        quiet(&mut h);
+        out.save(&mut h, "groups-changes");
+        click(&mut h, gitem::filegroups::BUTTON);
+        quiet(&mut h);
+        out.save(&mut h, "groups-menu");
+        click(&mut h, "Most files first");
+        h.key_press(egui::Key::Escape);
+        quiet(&mut h);
+        click(&mut h, "Show as tree");
+        quiet(&mut h);
+        out.save(&mut h, "groups-changes-tree");
+        drop(h);
+        run(&f.git, &f.root, &["add", "-A"]);
+        run(&f.git, &f.root, &["commit", "-q", "-m", "Work of many kinds"]);
+        for below in [false, true] {
+            let mut h = f.harness(move |s: &mut Settings| { s.theme = theme; s.files_grouped = true; s.details_below = below; }, vec![]);
+            settle_a_moment(&mut h);
+            click(&mut h, "Work of many kinds");
+            quiet(&mut h);
+            settle_a_moment(&mut h);
+            out.save(&mut h, if below { "groups-details-below" } else { "groups-details" });
+            if !below {
+                click(&mut h, "Open all");
+                quiet(&mut h);
+                settle_a_moment(&mut h);
+                out.save(&mut h, "groups-diff");
+            }
+        }
+        run(&f.git, &f.root, &["reset", "-q", "--hard", "HEAD~1"]);
+    }
     if wanted("fileview") {
         // Edit first in the toolbar, and the rail's Editor not lit with IDE mode off.
         let mut h = f.harness(set, vec![]);

@@ -521,20 +521,22 @@ pub fn paint_path(ui: &Ui, rect: Rect, path: &str, p: &Palette) {
 /// Row showing a changed file. Returns its response for click and context menu.
 pub fn file_row(ui: &mut Ui, change: &FileChange, selected: bool, p: &Palette) -> Response {
     let (rect, resp) = row(ui, 22.0, selected, p);
-    file_row_body(ui, rect, resp, change, p)
+    file_row_body(ui, rect, resp, change, 0, p)
 }
 
 /// The same in a list that only draws what's on screen. See [`keyed_row`]. `list` tells it from
-/// another list on screen that could show the same file.
-pub fn keyed_file_row(ui: &mut Ui, change: &FileChange, selected: bool, p: &Palette, list: &str) -> Response {
+/// another list on screen that could show the same file. `depth` sets it in, under a heading.
+pub fn keyed_file_row(ui: &mut Ui, change: &FileChange, selected: bool, p: &Palette, list: &str, depth: usize) -> Response {
     let (rect, resp) = keyed_row(ui, 22.0, selected, p, (list, change.path.as_str()));
-    file_row_body(ui, rect, resp, change, p)
+    file_row_body(ui, rect, resp, change, depth, p)
 }
 
-fn file_row_body(ui: &mut Ui, rect: Rect, resp: Response, change: &FileChange, p: &Palette) -> Response {
+fn file_row_body(ui: &mut Ui, rect: Rect, resp: Response, change: &FileChange, depth: usize, p: &Palette) -> Response {
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, change.path.as_str()));
+    tree_guides(ui, rect, depth, p);
+    let left = rect.left() + depth as f32 * TREE_INDENT;
     let letter = change.status.letter().to_string();
-    ui.painter().text(pos2(rect.left() + 10.0, rect.center().y), Align2::CENTER_CENTER, letter, mono(12.0), status_color(change.status, p));
+    ui.painter().text(pos2(left + 10.0, rect.center().y), Align2::CENTER_CENTER, letter, mono(12.0), status_color(change.status, p));
     let mut right = rect.right() - 6.0;
     if let (Some(a), Some(d)) = (change.additions, change.deletions) {
         let t = format!("-{d}");
@@ -549,7 +551,7 @@ fn file_row_body(ui: &mut Ui, rect: Rect, resp: Response, change: &FileChange, p
     } else if change.additions.is_none() && change.deletions.is_none() && change.status != FileStatus::Unmodified {
         // Stats are absent for binary files and while loading; nothing to draw.
     }
-    let tr = Rect::from_min_max(pos2(rect.left() + 20.0, rect.top()), pos2(right, rect.bottom()));
+    let tr = Rect::from_min_max(pos2(left + 20.0, rect.top()), pos2(right, rect.bottom()));
     paint_path(ui, tr, &change.path, p);
     resp
 }
