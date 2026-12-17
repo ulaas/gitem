@@ -640,6 +640,26 @@ fn scene_set(out: &Out, theme: ThemeChoice) {
         settle_a_moment(&mut h);
         out.save(&mut h, "refs-list");
     }
+    if wanted("graphsearch") {
+        // Two commits searched for by hash: both tinted, the one Next is on stronger and outlined.
+        let sha = |rev: &str| run(&f.git, &f.root, &["rev-parse", rev]).trim().to_string();
+        let query = format!("{} {}", &sha("HEAD~1")[..7], &sha("HEAD~3")[..7]);
+        let mut h = f.harness(set, vec![]);
+        h.set_size(vec2(1000.0, 500.0));
+        open(&mut h, Tab::graph());
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::F);
+        h.step();
+        h.step();
+        h.event(egui::Event::Text(query));
+        h.step();
+        h.key_press(egui::Key::Enter);
+        wait_for(&mut h, "1 of 2");
+        settle_a_moment(&mut h);
+        out.save(&mut h, "graph-search-first");
+        h.query_by_label("Next match").unwrap().click();
+        settle_a_moment(&mut h);
+        out.save(&mut h, "graph-search-next");
+    }
     if wanted("stale") {
         let mut h = f.harness(set, vec![]);
         open(&mut h, Tab::graph());

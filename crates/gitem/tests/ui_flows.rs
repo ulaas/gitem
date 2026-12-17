@@ -5581,6 +5581,28 @@ fn a_search_that_fails_says_so_and_drops_old_highlights() {
     }
 }
 
+/// A hash typed in the graph's search used to be looked for in commit messages alone.
+#[test]
+fn the_graph_search_finds_a_commit_by_its_hash() {
+    let f = Fx::new();
+    sample_history(&f);
+    let first = f.git(&["rev-parse", "HEAD~1"]).trim().to_string();
+    for typed in [first[..7].to_string(), first.to_uppercase(), format!("#:{}", &first[..7]), format!("#:{first}"), format!("#:{}", first[..7].to_uppercase())] {
+        let mut h = harness(&f);
+        settle(&mut h);
+        h.state_mut().repos[0].open_tab(Tab::graph());
+        pump_for_label(&mut h, "second");
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::F);
+        h.step();
+        h.step();
+        h.event(egui::Event::Text(typed.clone()));
+        h.step();
+        h.key_press(egui::Key::Enter);
+        pump_for_label(&mut h, "1 of 1");
+        no_errors(&h);
+    }
+}
+
 /// `--all` always brought HEAD back, so this used to do nothing at all.
 #[test]
 fn hiding_the_current_branch_hides_it() {

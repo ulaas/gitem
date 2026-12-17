@@ -128,6 +128,9 @@ pub struct GraphView {
     last_scroll_y: f32,
     query: String,
     matches: Task<HashSet<String>>,
+    /// Bare words of the search that could be commit hashes, lowercased: a commit whose hash
+    /// starts with one is a match too.
+    sha_terms: Vec<String>,
     /// A ref being looked up to jump to, and the name asked for.
     jump: Task<(String, String)>,
     egui_ctx: egui::Context,
@@ -178,6 +181,7 @@ impl Default for GraphView {
             last_scroll_y: 0.0,
             query: String::new(),
             matches: Task::default(),
+            sha_terms: Vec::new(),
             match_list: Arc::default(),
             density: None,
             match_pos: 0,
@@ -229,6 +233,20 @@ pub fn badges_for(refs: &[RefLabel]) -> Vec<(RefLabel, bool)> {
         .collect();
     out.sort_by_key(|(r, _)| rank(r));
     out
+}
+
+/// The bare words of a search that could be a commit's hash, whole or its start: hex, four
+/// characters at least, as git abbreviates them. `key:value` words are left to the search.
+fn sha_terms(query: &str) -> Vec<String> {
+    query.split_whitespace().map(|w| w.trim_matches('"')).filter(|w| (4..=64).contains(&w.len()) && w.chars().all(|c| c.is_ascii_hexdigit())).map(str::to_ascii_lowercase).collect()
+}
+
+#[test]
+fn a_bare_hash_in_a_search_is_matched_against_commit_hashes() {
+    assert_eq!(sha_terms("abc1234"), ["abc1234"]);
+    assert_eq!(sha_terms("ABC1234 fix"), ["abc1234"], "case doesn't matter, other words aren't hashes");
+    assert_eq!(sha_terms("abc #:abc1234 file:dead"), Vec::<String>::new(), "too short, and keyed words are left to git");
+    assert_eq!(sha_terms("4f9c2e1d8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e").len(), 1, "a full hash");
 }
 
 #[cfg(test)]
@@ -384,6 +402,7 @@ impl GraphView {
 
     fn run_search(&mut self, ctx: &egui::Context, cx: &Cx) {
         let q = self.query.trim().to_string();
+        self.sha_terms = sha_terms(&q);
         if q.is_empty() {
             self.matches = Task::default();
             self.match_list = Arc::default();
@@ -408,7 +427,7 @@ impl GraphView {
         let mut changed = false;
         // Wraps, or a narrow panel would be stretched and clip the rightmost columns.
         ui.horizontal_wrapped(|ui| {
-            let r = ui.add(crate::widgets::input(&mut self.query).hint_text("Search commits").desired_width(220.0)).on_hover_text("Words in the message, or @me, @:author, committer:, file:, change:, #:sha");
+            let r = ui.add(crate::widgets::input(&mut self.query).hint_text("Search commits").desired_width(220.0)).on_hover_text("Words in the message or the start of a hash, or @me, @:author, committer:, file:, change:, #:sha");
             if r.changed() && self.query.trim().is_empty() {
                 self.run_search(ui.ctx(), cx);
             }
@@ -773,7 +792,8 @@ impl GraphView {
             self.match_list = Arc::default();
             return;
         };
-        self.match_list = g.commits.iter().enumerate().filter(|(_, c)| m.contains(&c.sha)).map(|(i, _)| i).collect();
+        let by_sha = |sha: &str| self.sha_terms.iter().any(|t| sha.starts_with(t.as_str()));
+        self.match_list = g.commits.iter().enumerate().filter(|(_, c)| m.contains(&c.sha) || by_sha(&c.sha)).map(|(i, _)| i).collect();
         if self.match_pos >= self.match_list.len() {
             self.match_pos = 0;
         }
@@ -821,7 +841,9 @@ impl GraphView {
             empty_state(ui, "No matching commits", "Clear the filters or try another search.", &p);
             return;
         }
-        let match_set: Option<&HashSet<String>> = self.matches.get();
+        // Rows found by the search, hashes included, and the one Next and Previous are on.
+        let match_rows = self.match_list.clone();
+        let current_match = match_rows.get(self.match_pos).copied();
 
         let area_h = ui.available_height();
         let area_top = ui.cursor().top();
@@ -857,9 +879,12 @@ impl GraphView {
                     let (rect, resp) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, c.subject.as_str()));
                     let hovered = resp.hovered();
-                    let is_match = match_set.is_some_and(|m| m.contains(&c.sha));
+                    let is_match = match_rows.binary_search(&i).is_ok();
+                    let is_current = current_match == Some(i);
                     let bg = if selected {
                         p.selection
+                    } else if is_current {
+                        p.warn.gamma_multiply(0.38)
                     } else if is_match {
                         p.warn.gamma_multiply(0.16)
                     } else if hovered {
@@ -872,6 +897,9 @@ impl GraphView {
                         if selected {
                             ui.painter().rect_filled(Rect::from_min_size(rect.min + vec2(0.0, 3.0), vec2(3.0, ROW_H - 6.0)), 2.0, p.accent);
                         }
+                    }
+                    if is_current {
+                        ui.painter().rect_stroke(rect.shrink(0.5), 4.0, egui::Stroke::new(1.0, p.warn), egui::StrokeKind::Inside);
                     }
 
                     let lane_x = |col: u16| rect.left() + x_graph + lane_offsets[(col as usize).min(lane_offsets.len() - 1)];
@@ -1209,7 +1237,7 @@ impl GraphView {
                 peak = peak.max(*count);
                 if c.refs.iter().any(|r| r.current) {
                     *mark = Some(Marker::Head);
-                } else if *mark != Some(Marker::Head) && self.matches.get().is_some_and(|m| m.contains(&c.sha)) {
+                } else if *mark != Some(Marker::Head) && self.match_list.binary_search(&visible.row(vi)).is_ok() {
                     *mark = Some(Marker::Match);
                 } else if mark.is_none() {
                     *mark = c.refs.first().map(|r| Marker::Ref(r.kind));
