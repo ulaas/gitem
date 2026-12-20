@@ -784,7 +784,7 @@ impl EditorView {
         let Some(ed) = &mut self.ed else { return };
         let p = cx.pal;
         ui.horizontal(|ui| {
-            let r = ui.add(input(&mut ed.find.query.text).hint_text("Find").desired_width(220.0).id(egui::Id::new(("editor-find", &self.path))));
+            let r = ui.add(input(&mut ed.find.query.text).hint_text("Find").desired_width(220.0).id(egui::Id::unique(("editor-find", &self.path))));
             if std::mem::take(&mut ed.find.focus_query) {
                 r.request_focus();
             }
@@ -843,7 +843,7 @@ impl EditorView {
         ui.horizontal(|ui| {
             let Some(text) = &mut ed.goto else { return };
             ui.label("Go to line");
-            let r = ui.add(input(text).hint_text("Line[:column]").desired_width(120.0).id(egui::Id::new(("editor-goto", &self.path))));
+            let r = ui.add(input(text).hint_text("Line[:column]").desired_width(120.0).id(egui::Id::unique(("editor-goto", &self.path))));
             if !std::mem::replace(&mut self.goto_shown, true) {
                 r.request_focus();
             }
@@ -885,7 +885,7 @@ impl EditorView {
         let mut go = None;
         let mut close = false;
         egui::Frame::new().fill(p.panel2).stroke(egui::Stroke::new(1.0, p.border)).corner_radius(4.0).inner_margin(6.0).show(ui, |ui| {
-            let r = ui.add(input(&mut o.query).hint_text("Go to a definition").desired_width(f32::INFINITY).id(egui::Id::new(("editor-outline", &self.path))));
+            let r = ui.add(input(&mut o.query).hint_text("Go to a definition").desired_width(f32::INFINITY).id(egui::Id::unique(("editor-outline", &self.path))));
             if std::mem::take(&mut o.focus) {
                 r.request_focus();
             }

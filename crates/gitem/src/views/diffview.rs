@@ -881,12 +881,12 @@ impl DiffView {
         let max_x = (pr.max_chars as f32 * char_w + 24.0 - (half - gutter)).max(0.0);
         self.split_x = self.split_x.clamp(0.0, max_x);
         if max_x > 0.0 {
-            egui::Panel::bottom(ui.id().with(("split-x", self.selected_file))).resizable(false).show_separator_line(false).show(ui, |ui| {
+            egui::Panel::bottom(ui.scope_id().with(("split-x", self.selected_file))).resizable(false).show_separator_line(false).show(ui, |ui| {
                 let w = ui.available_width();
                 let out = egui::ScrollArea::horizontal().id_salt(("split-x-bar", self.selected_file)).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible).horizontal_scroll_offset(self.split_x).show(ui, |ui| {
                     ui.allocate_exact_size(vec2(w + max_x, 10.0), Sense::hover());
                 });
-                self.split_x = out.state.offset.x;
+                self.split_x = out.state.clamped_offset().x;
             });
         }
         let area = ui.available_rect_before_wrap();
@@ -920,7 +920,7 @@ impl DiffView {
         }
         let lrect = Rect::from_min_size(rect.min, vec2(half - 1.0, rect.height()));
         let rrect = Rect::from_min_size(pos2(rect.left() + half + 1.0, rect.top()), vec2(half - 1.0, rect.height()));
-        let id = ui.id().with(("row", i));
+        let id = ui.scope_id().with(("row", i));
         self.draw_cell(ui, pal, lrect, r.left.as_ref().map(|x| x.0), r.left.as_ref().map(|x| x.1.as_str()), r.left_kind, r.left_idx.map(|l| (r.hunk, l)), pr, font, gutter, scroll_x, id.with("l"));
         self.paint_hit(ui, rect, i, pal);
         self.draw_cell(ui, pal, rrect, r.right.as_ref().map(|x| x.0), r.right.as_ref().map(|x| x.1.as_str()), r.right_kind, r.right_idx.map(|l| (r.hunk, l)), pr, font, gutter, scroll_x, id.with("r"));
@@ -1030,7 +1030,7 @@ impl DiffView {
             paint_text(ui, Rect::from_min_max(pos2(rect.left() + gutter, rect.top()), rect.max), &format!("\\ {}", l.text), mono(font - 1.5), pal.faint);
             return;
         }
-        let id = ui.id().with(("urow", i));
+        let id = ui.scope_id().with(("urow", i));
         let text = pr.marked.get(&(hi, li)).unwrap_or(&l.text);
         self.draw_cell(ui, pal, rect, None, Some(text), Some(l.kind), Some((hi, li)), pr, font, gutter, 0.0, id);
         let first_y = rect.top() + (font * 1.45).ceil() / 2.0;
@@ -1128,7 +1128,7 @@ impl DiffView {
                 ui.label(RichText::new(name).color(pal.dim));
                 match tex {
                     Some(t) => {
-                        let size = t.size_vec2();
+                        let size = t.resolution_vec2();
                         let scale = (ui.available_width() / size.x).min(1.0);
                         ui.image((t.id(), size * scale));
                         ui.label(RichText::new(format!("{} × {} px", size.x as u32, size.y as u32)).small().color(pal.faint));

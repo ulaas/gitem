@@ -283,7 +283,7 @@ impl InspectPanel {
             };
             let caret = if self.show_refs { crate::chrome::icon::CARET_DOWN } else { crate::chrome::icon::CARET_RIGHT };
             let r = ui.add(egui::Button::new(RichText::new(format!("{caret} {text}")).small().color(p.dim)).frame_when_inactive(false).small());
-            r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text.as_str()));
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text.as_str()));
             if r.clicked() {
                 self.show_refs = !self.show_refs;
             }

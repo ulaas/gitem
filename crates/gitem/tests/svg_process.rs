@@ -72,8 +72,8 @@ fn run_to_the_end(r: &Renderer, bytes: &[u8]) -> Result<gitem::svg::Drawn, Strin
 fn an_ordinary_one_comes_back_from_a_real_child_and_it_ends() {
     let _t = turn();
     let d = run_to_the_end(&renderer(None, LONG), RED).unwrap();
-    assert_eq!(d.image.size, [40, 20]);
-    assert_eq!(d.image.pixels[0], egui::Color32::from_rgb(255, 0, 0));
+    assert_eq!(d.image.resolution(), [40, 20]);
+    assert_eq!(d.image.pixels()[0], egui::Color32::from_rgb(255, 0, 0));
     assert!(!d.font_missing);
 }
 
@@ -95,7 +95,7 @@ fn text_is_drawn_with_only_the_environment_a_child_is_given() {
     let _t = turn();
     let doc = |font: &str| format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="30"><text x="2" y="20" font-size="16" font-family="{font}">Words</text></svg>"#);
     let d = run_to_the_end(&renderer(None, LONG), doc("Ubuntu").as_bytes()).unwrap();
-    assert!(d.image.pixels.iter().any(|p| p.a() > 0));
+    assert!(d.image.pixels().iter().any(|p| p.a() > 0));
     assert!(!d.font_missing, "gitem's own");
     #[cfg(windows)]
     assert!(!run_to_the_end(&renderer(None, LONG), doc("Segoe UI").as_bytes()).unwrap().font_missing, "this computer's");

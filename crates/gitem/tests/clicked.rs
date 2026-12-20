@@ -83,7 +83,7 @@ impl Fx {
         app.git = Ok(self.git.clone());
         let root = self.root.clone();
         let mut opened = false;
-        let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
+        let builder: HarnessBuilder<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
         let mut h = builder.build_ui_state(
             move |ui, app: &mut GitemApp| {
                 if !opened {
@@ -1288,7 +1288,7 @@ fn scans_own_scan_button_looks_in_the_folder_typed() {
     let ctx = egui::Context::default();
     let mut app = GitemApp::with_settings(&ctx, Settings { details_on_open: false, ..Default::default() });
     app.git = Ok(f.git.clone());
-    let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
+    let builder: HarnessBuilder<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
     let mut h = builder.build_ui_state(|ui, app: &mut GitemApp| app.frame(ui), app);
     click(&mut h, "Scan for repositories…");
     wait_for_label(&mut h, "Folder");

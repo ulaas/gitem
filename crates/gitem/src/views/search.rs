@@ -201,7 +201,7 @@ impl SearchView {
                 });
             }
             let help = crate::widgets::small_button(ui, crate::chrome::icon::QUESTION);
-            help.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Search help"));
+            help.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Search help"));
             help.on_hover_text(HELP);
             if self.results.busy() {
                 ui.add(spinner(14.0));

@@ -914,7 +914,7 @@ impl PaletteState {
         let screen = ctx.content_rect();
         let width = (screen.width() - 32.0).clamp(320.0, 660.0);
         let top = (screen.height() * 0.11).clamp(24.0, 110.0) - 8.0 * (1.0 - ease);
-        let id = egui::Id::new("gitem-palette");
+        let id = egui::Id::unique("gitem-palette");
         let frame = egui::Frame::new().fill(p.panel).stroke(Stroke::new(1.0, p.button_border)).corner_radius(12).shadow(egui::Shadow { offset: [0, 14], blur: 40, spread: 0, color: Color32::from_black_alpha(if p.dark { 150 } else { 60 }) });
         let backdrop = Color32::from_black_alpha(((if p.dark { 130.0 } else { 70.0 }) * ease) as u8);
         let resp = egui::Modal::new(id).area(egui::Modal::default_area(id).anchor(Align2::CENTER_TOP, vec2(0.0, top))).frame(frame).backdrop_color(backdrop).show(ctx, |ui| {
@@ -968,7 +968,7 @@ impl PaletteState {
         let esc_left = paint_keys(ui, "Esc", rect.right() - 16.0, y, p);
         let edit = Rect::from_min_max(pos2(x, rect.top() + 8.0), pos2(esc_left - 10.0, rect.bottom() - 8.0));
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(edit).layout(egui::Layout::left_to_right(egui::Align::Center)));
-        let out = egui::TextEdit::singleline(&mut self.query).id(egui::Id::new("gitem-palette-input")).frame(egui::Frame::NONE).font(prop(16.0)).text_color(p.text).hint_text(RichText::new(if self.outside.is_some() && mode == Mode::All { "Open, clone or scan repositories, or change settings" } else { mode.placeholder() }).color(p.faint).size(15.0)).desired_width(edit.width()).margin(egui::Margin::symmetric(0, 4)).show(&mut child);
+        let out = egui::TextEdit::singleline(&mut self.query).id(egui::Id::unique("gitem-palette-input")).frame(egui::Frame::NONE).font(prop(16.0)).text_color(p.text).hint_text(RichText::new(if self.outside.is_some() && mode == Mode::All { "Open, clone or scan repositories, or change settings" } else { mode.placeholder() }).color(p.faint).size(15.0)).desired_width(edit.width()).margin(egui::Margin::symmetric(0, 4)).show(&mut child);
         if self.just_opened || !out.response.has_focus() {
             self.just_opened = false;
             out.response.request_focus();
@@ -1037,7 +1037,7 @@ impl PaletteState {
                     last = Some(h.section);
                 }
                 let (outer, resp) = ui.allocate_exact_size(vec2(width, ROW_H), Sense::click());
-                resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, i == selected, h.item.label.as_str()));
+                resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i == selected, h.item.label.as_str()));
                 if scroll_to && i == selected {
                     ui.scroll_to_rect(outer.expand2(vec2(0.0, 6.0)), None);
                 }
@@ -1084,9 +1084,9 @@ impl PaletteState {
             if r.left() < x {
                 break;
             }
-            let resp = ui.interact(r, ui.id().with(("palette-mode", *prefix)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            let resp = ui.interact(r, ui.scope_id().with(("palette-mode", *prefix)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
             let on = mode == *m;
-            resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, on, label.as_str()));
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label.as_str()));
             if on {
                 ui.painter().rect_filled(r, 11.0, p.accent.gamma_multiply(0.18));
             } else if resp.hovered() {

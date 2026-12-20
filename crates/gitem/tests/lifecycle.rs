@@ -32,7 +32,7 @@ fn clean_slate() -> MutexGuard<'static, ()> {
 fn run_app(paths: &[PathBuf]) -> Harness<'static, GitemApp> {
     let ctx = egui::Context::default();
     let app = GitemApp::new(&ctx, paths);
-    Harness::builder().with_size(vec2(1500.0, 940.0)).with_max_steps(5).build_ui_state(|ui, app: &mut GitemApp| app.frame(ui), app)
+    Harness::builder().allow_missing_glyphs().with_size(vec2(1500.0, 940.0)).with_max_steps(5).build_ui_state(|ui, app: &mut GitemApp| app.frame(ui), app)
 }
 
 fn repo(parent: &Path, name: &str) -> PathBuf {

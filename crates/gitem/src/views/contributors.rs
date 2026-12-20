@@ -193,7 +193,7 @@ fn heatmap(ui: &mut Ui, times: &[i64], cx: &Cx) {
             } else {
                 ui.painter().rect_filled(r, 2.0, p.heat((c as f32 / max).sqrt()));
             }
-            let resp = ui.interact(r.expand(1.0), ui.id().with(("hm", idx)), Sense::hover());
+            let resp = ui.interact(r.expand(1.0), ui.scope_id().with(("hm", idx)), Sense::hover());
             if resp.hovered() {
                 ui.painter().rect_stroke(r, 2.0, Stroke::new(1.0, p.text), egui::StrokeKind::Outside);
                 resp.on_hover_text(format!("{c} commit{} on {}", if c == 1 { "" } else { "s" }, date.format("%a, %b %-d %Y")));

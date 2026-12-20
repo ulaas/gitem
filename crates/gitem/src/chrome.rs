@@ -3,7 +3,7 @@
 //! window keeps the system's own traffic lights, over a transparent title bar with the app's
 //! drawn underneath, and the system moves, resizes and outlines it as it does any window.
 use egui::viewport::ResizeDirection;
-use egui::{Align2, Color32, CornerRadius, CursorIcon, IconData, Pos2, Rect, Response, RichText, Sense, Shape, Stroke, Ui, ViewportCommand, WidgetInfo, WidgetType, pos2, vec2};
+use egui::{Align2, Color32, CornerRadius, CursorIcon, IconData, Pos2, Rect, Response, RichText, Sense, Shape, Stroke, Ui, ViewportCommand, WidgetInfo, Role, pos2, vec2};
 pub use egui_phosphor::regular as icon;
 
 use crate::logo;
@@ -127,7 +127,7 @@ fn tooltip(resp: Response, name: &str, tip: &str, p: &Palette) -> Response {
 pub fn icon_button(ui: &mut Ui, glyph: &str, name: &str, tip: &str, on: bool, p: &Palette) -> Response {
     let side = ui.spacing().interact_size.y;
     let (rect, resp) = ui.allocate_exact_size(vec2(side, side), Sense::click());
-    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, name));
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     crate::widgets::focus_ring(ui, &resp, p);
     if ui.is_rect_visible(rect) {
         let hover = ui.ctx().animate_bool_with_time(resp.id.with("hover"), resp.hovered(), 0.1);
@@ -148,7 +148,7 @@ pub fn icon_button(ui: &mut Ui, glyph: &str, name: &str, tip: &str, on: bool, p:
 pub fn tool_button(ui: &mut Ui, glyph: &str, tint: Color32, name: &str, tip: &str, on: bool, p: &Palette) -> Response {
     let side = ui.spacing().interact_size.y;
     let (rect, resp) = ui.allocate_exact_size(vec2(side, side), Sense::click());
-    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, name));
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     if ui.is_rect_visible(rect) {
         let hover = ui.ctx().animate_bool_with_time(resp.id.with("hover"), resp.hovered(), 0.1);
         let corner = CornerRadius::same(crate::theme::radius::ROW);
@@ -179,7 +179,7 @@ pub fn icon_text_button(ui: &mut Ui, glyph: &str, tint: Color32, text: &str, tip
         button = button.fill(p.accent).stroke(Stroke::new(1.0, p.accent));
     }
     let resp = ui.add(button);
-    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, text));
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, text));
     if tip.is_empty() { resp } else { tooltip(resp, text, tip, p) }
 }
 
@@ -206,7 +206,7 @@ pub fn action_button(ui: &mut Ui, glyph: &str, tint: Color32, text: &str, doing:
         (_, None) => format!("{doing}…"),
     };
     let resp = ui.add_enabled(false, egui::Button::new((icon, RichText::new(&label)))).on_disabled_hover_text(why);
-    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, false, &label));
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, false, &label));
     if matches!(busy, Busy::Running(_)) {
         let side = 12.0;
         let at = Rect::from_center_size(egui::pos2(resp.rect.left() + ui.spacing().button_padding.x + side / 2.0 + 1.0, resp.rect.center().y), egui::vec2(side, side));
@@ -226,7 +226,7 @@ pub fn action_button(ui: &mut Ui, glyph: &str, tint: Color32, text: &str, doing:
 /// Everything in the bar that isn't a widget moves the window. Call this first, so
 /// widgets added afterwards sit on top of it.
 pub fn drag_region(ui: &mut Ui) {
-    let resp = ui.interact(ui.max_rect(), ui.id().with("window-drag"), Sense::click_and_drag());
+    let resp = ui.interact(ui.max_rect(), ui.scope_id().with("window-drag"), Sense::click_and_drag());
     if resp.double_clicked() {
         let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
         ui.ctx().send_viewport_cmd(ViewportCommand::Maximized(!maximized));
@@ -298,7 +298,7 @@ fn tabs_shrink_then_overflow_and_the_active_one_stays() {
 /// The palette's place in the title bar, looking like the search box it is.
 pub fn command_field(ui: &mut Ui, width: f32, p: &Palette) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
-    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Command palette"));
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Command palette"));
     if ui.is_rect_visible(rect) {
         let hover = ui.ctx().animate_bool_with_time(resp.id.with("hover"), resp.hovered(), 0.1);
         let fill = crate::theme::over(p.bar_hover().gamma_multiply(0.6 + 0.4 * hover), p.bg);
@@ -341,13 +341,13 @@ pub fn repo_tab(ui: &mut Ui, name: &str, dirty: bool, selected: bool, path: &str
     let galley = ui.painter().layout_job(job);
     let width = galley.size().x + repo_tab_chrome(dirty);
     let (outer, resp) = ui.allocate_exact_size(vec2(width, TITLE_BAR_HEIGHT), Sense::click());
-    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, name));
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     crate::widgets::focus_ring(ui, &resp, p);
     // A rounded tile in the bar: raised for the one in use, a faint fill under the pointer.
     let rect = outer.shrink2(vec2(1.0, PAD));
     let close_rect = Rect::from_center_size(pos2(rect.right() - 6.0 - CLOSE / 2.0, rect.center().y), vec2(CLOSE, CLOSE));
     let close = ui.interact(close_rect, resp.id.with("close"), Sense::click());
-    close.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, format!("Close {name}")));
+    close.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("Close {name}")));
     let hovered = ui.rect_contains_pointer(rect);
     let hover = ui.ctx().animate_bool_with_time(resp.id.with("hover"), hovered, 0.1);
     let corners = CornerRadius::same(crate::theme::radius::ROW);
@@ -385,7 +385,7 @@ enum Control {
 
 fn control(ui: &mut Ui, kind: Control, name: &str, p: &Palette) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(CONTROL_WIDTH, TITLE_BAR_HEIGHT), Sense::click());
-    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, name));
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     crate::widgets::focus_ring(ui, &resp, p);
     let ctx = ui.ctx().clone();
     let (focused, floating) = ctx.input(|i| (i.viewport().focused.unwrap_or(true), !i.viewport().maximized.unwrap_or(false) && !i.viewport().fullscreen.unwrap_or(false)));
@@ -549,7 +549,7 @@ pub fn window_edges(ctx: &egui::Context, p: &Palette) {
         return;
     }
     let screen = ctx.content_rect();
-    let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("window-outline"));
+    let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("window-outline"));
     // Round like the corners Windows 11 clips the window to, and stronger while it's in front.
     let corner = if is_windows_11() { CornerRadius::same(WIN11_CORNER) } else { CornerRadius::ZERO };
     let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
@@ -708,7 +708,7 @@ pub fn rail_width(labels: bool) -> f32 {
 fn rail_button(ui: &mut Ui, item: &RailItem, tint: Color32, active: bool, labels: bool, p: &Palette) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(rail_width(labels), RAIL_ITEM), Sense::click());
     let name = crate::i18n::t(item.name);
-    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, name));
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     if ui.is_rect_visible(rect) {
         let tile = rect.shrink2(vec2(6.0, 2.0));
         let hover = ui.ctx().animate_bool_with_time(resp.id.with("hover"), resp.hovered(), 0.1);
@@ -805,7 +805,7 @@ fn more_list(ui: &mut Ui, places: &RailPlaces, is_focused: &dyn Fn(&RailItem) ->
         ui.horizontal(|ui| {
             // The space left over goes after the name, so the icons and names line up in columns.
             let r = ui.add(egui::Button::new((RichText::new(item.glyph).size(15.0).color(tint), RichText::new(name), egui::Atom::grow())).gap(8.0).selected(is_focused(item)).frame_when_inactive(false).min_size(vec2(164.0, 0.0)));
-            r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, name));
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
             let r = r.on_hover_text(item.tip);
             r.context_menu(|ui| {
                 if ui.button(pin).clicked() {
@@ -817,7 +817,7 @@ fn more_list(ui: &mut Ui, places: &RailPlaces, is_focused: &dyn Fn(&RailItem) ->
                 ui.close();
             }
             let b = ui.add(egui::Button::new(RichText::new(icon::PUSH_PIN).color(p.faint)).frame_when_inactive(false));
-            b.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, format!("{pin}: {name}")));
+            b.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{pin}: {name}")));
             if b.on_hover_text(pin).clicked() {
                 event = Some(RailEvent::Place(item.name, true));
             }
@@ -907,7 +907,7 @@ pub fn rail(ui: &mut Ui, is_focused: &dyn Fn(&RailItem) -> bool, places: &RailPl
             }
         });
         // With no scroll bar, this says there's more below when the window is short.
-        if content > height && area.state.offset.y + height < content - 1.0 {
+        if content > height && area.state.clamped_offset().y + height < content - 1.0 {
             let r = area.inner_rect;
             let fade = Rect::from_min_max(pos2(r.left(), r.bottom() - 14.0), r.max);
             ui.painter().rect_filled(fade, 0.0, p.bg);

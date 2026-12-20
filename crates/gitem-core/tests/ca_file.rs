@@ -33,7 +33,7 @@ fn a_ca_file_trusts_its_authority_and_a_bad_one_leaves_the_store_in_charge() {
     let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
     let cert = certified.cert.der().clone();
     let key = rustls::pki_types::PrivateKeyDer::Pkcs8(certified.signing_key.serialize_der().into());
-    let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions().unwrap().with_no_client_auth().with_single_cert(vec![cert], key).unwrap();
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider())).with_safe_default_protocol_versions().unwrap().with_no_client_auth().with_single_cert(vec![cert], key).unwrap();
     let port = serve(config);
     let repo = RemoteRepo { kind: ForgeKind::GitHub, host: "localhost".into(), path: "o/r".into(), api_base: Some(format!("https://localhost:{port}")), templates: Default::default(), origin: None };
     let client = ForgeClient::new(repo, "FAKE_TOKEN".into(), String::new());

@@ -9,7 +9,7 @@ use gitem_core::settings::Settings;
 fn app() -> Harness<'static, GitemApp> {
     let ctx = egui::Context::default();
     let app = GitemApp::with_settings(&ctx, Settings::default());
-    Harness::builder().with_size(vec2(1500.0, 940.0)).with_max_steps(5).build_ui_state(|ui, app: &mut GitemApp| app.frame(ui), app)
+    Harness::builder().allow_missing_glyphs().with_size(vec2(1500.0, 940.0)).with_max_steps(5).build_ui_state(|ui, app: &mut GitemApp| app.frame(ui), app)
 }
 
 /// Zoom set takes a frame to apply. Reading egui's back before then undid the change, and the

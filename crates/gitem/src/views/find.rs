@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use egui::text::LayoutJob;
-use egui::{Align2, Color32, Key, Modifiers, Rect, RichText, Sense, Stroke, TextFormat, Ui, WidgetInfo, WidgetType, pos2, vec2};
+use egui::{Align2, Color32, Key, Modifiers, Rect, RichText, Sense, Stroke, TextFormat, Ui, WidgetInfo, Role, pos2, vec2};
 use gitem_core::model::FileStatus;
 use gitem_core::textsearch::{self, Event, FileMatches, LineMatch, Query, Request, Scope, Summary};
 
@@ -388,7 +388,7 @@ impl FindView {
     fn controls(&mut self, ui: &mut Ui, cx: &mut Cx, now: f64) -> bool {
         let p = cx.pal.clone();
         let mut focused = false;
-        let query_id = egui::Id::new(("find-query", self.id));
+        let query_id = egui::Id::unique(("find-query", self.id));
         ui.add_space(4.0);
         // Up and Down in the box go through earlier searches, before the box sees them.
         if ui.memory(|m| m.has_focus(query_id)) {
@@ -406,7 +406,7 @@ impl FindView {
                 edit = edit.text_color(p.danger);
             }
             let r = ui.add(edit);
-            r.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, true, "Find in files"));
+            r.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "Find in files"));
             if std::mem::take(&mut self.focus_query) {
                 r.request_focus();
                 if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), query_id) {
@@ -460,7 +460,7 @@ impl FindView {
         if self.within == Within::Revision {
             ui.add_space(3.0);
             let r = ui.add(input(&mut self.rev).hint_text("HEAD, a branch, a tag or a commit").desired_width(f32::INFINITY));
-            r.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, true, "Revision"));
+            r.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "Revision"));
             if r.changed() {
                 self.changed(now);
             }
@@ -486,7 +486,7 @@ impl FindView {
                     let room = if which == 1 { ui.available_width() - ROW_H - 4.0 } else { ui.available_width() };
                     let text = if which == 0 { &mut self.include } else { &mut self.exclude };
                     let r = ui.add(input(text).hint_text(hint).desired_width(room));
-                    r.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, true, if which == 0 { "Files to include" } else { "Files to exclude" }));
+                    r.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, if which == 0 { "Files to include" } else { "Files to exclude" }));
                     if r.changed() {
                         self.changed(now);
                     }
@@ -612,11 +612,11 @@ impl FindView {
 
 /// The id under which the view that searched last is kept, for F4.
 fn owner_id() -> egui::Id {
-    egui::Id::new("find-in-files-owner")
+    egui::Id::unique("find-in-files-owner")
 }
 
 fn history_id() -> egui::Id {
-    egui::Id::new("find-in-files-history")
+    egui::Id::unique("find-in-files-history")
 }
 
 fn history(ctx: &egui::Context) -> Vec<String> {
@@ -868,7 +868,7 @@ impl FindView {
 /// A file in the results: open or closed, its name, its folder, what git says, how many.
 fn file_row(ui: &mut Ui, file: &FileMatches, open: bool, mark: Option<Mark>, selected: bool, key: (u64, usize), p: &Palette) -> egui::Response {
     let (rect, resp) = keyed_row(ui, ROW_H, selected, p, ("find-row", key));
-    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, file.path.as_str()));
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, file.path.as_str()));
     if !ui.is_rect_visible(rect) {
         return resp;
     }
@@ -904,7 +904,7 @@ fn file_row(ui: &mut Ui, file: &FileMatches, open: bool, mark: Option<Mark>, sel
 /// A line with matches on it: its number, and the text with the matches marked.
 fn line_row(ui: &mut Ui, m: &LineMatch, number_w: f32, selected: bool, key: (u64, usize), p: &Palette) -> egui::Response {
     let (rect, resp) = keyed_row(ui, ROW_H, selected, p, ("find-row", key));
-    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, format!("{}: {}", m.line, m.preview)));
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{}: {}", m.line, m.preview)));
     if !ui.is_rect_visible(rect) {
         return resp;
     }
@@ -953,7 +953,7 @@ fn scope_pills(ui: &mut Ui, within: Within, compact: bool, p: &Palette) -> Optio
         let on = w == within;
         let g = ui.painter().layout_no_wrap(w.name(compact).to_string(), prop(12.0), p.text);
         let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 16.0, ROW_H), Sense::click());
-        resp.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, w.name(false)));
+        resp.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, w.name(false)));
         let (fill, stroke, color) = if on {
             (p.accent.gamma_multiply(0.18), p.accent, p.text)
         } else if resp.hovered() {
@@ -974,7 +974,7 @@ fn scope_pills(ui: &mut Ui, within: Within, compact: bool, p: &Palette) -> Optio
 /// A small switch beside a box, as VS Code has for case and regular expressions.
 fn option_toggle(ui: &mut Ui, on: &mut bool, glyph: &str, name: &str, keys: &str, underline: bool, p: &Palette) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(ROW_H, ROW_H), Sense::click());
-    resp.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, true, *on, name));
+    resp.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, *on, name));
     if ui.is_rect_visible(rect) {
         if *on {
             ui.painter().rect(rect, 4.0, p.accent.gamma_multiply(0.22), Stroke::new(1.0, p.accent), egui::StrokeKind::Inside);

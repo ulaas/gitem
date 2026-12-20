@@ -109,7 +109,7 @@ impl Fx {
         app.git = Ok(self.slow());
         let root = self.root.clone();
         let mut opened = false;
-        let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
+        let builder: HarnessBuilder<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
         builder.build_ui_state(
             move |ui, app: &mut GitemApp| {
                 if !opened {
@@ -274,7 +274,7 @@ fn a_session_repository_that_is_slow_to_answer_does_not_hold_up_the_window() {
     let _ = std::fs::remove_file(&path);
     assert!(took < Duration::from_millis(3500), "{took:?} before the window could start");
     assert!(app.repos.is_empty(), "it hasn't answered yet");
-    let mut h: Harness<GitemApp> = Harness::builder().with_size(vec2(1500.0, 940.0)).with_max_steps(5).build_ui_state(|ui, app: &mut GitemApp| app.frame(ui), app);
+    let mut h: Harness<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1500.0, 940.0)).with_max_steps(5).build_ui_state(|ui, app: &mut GitemApp| app.frame(ui), app);
     h.step();
     assert!(h.query_by_label_contains("Opening repo").is_some(), "it says what it's waiting for");
     let t = Instant::now();

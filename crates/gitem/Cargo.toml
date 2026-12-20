@@ -14,50 +14,50 @@ path = "src/main.rs"
 [dependencies]
 gitem-core = { path = "../gitem-core" }
 gitem-text = { path = "../gitem-text" }
-similar = "3"
-eframe = { version = "0.36", features = ["persistence"] }
-egui = "0.36"
-egui-phosphor = "0.14"
-egui_dock = { version = "0.21", features = ["serde"] }
-syntect = { version = "5", default-features = false, features = ["default-fancy"] }
-notify = "8"
-rfd = "0.17"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-chrono = "0.4"
-regex = "1"
-ignore = "0.4.33"
+similar = "3.3.0"
+eframe = { version = "0.38.1", features = ["persistence"] }
+egui = { version = "0.38.1", features = ["monochrome_emoji_fonts"] }
+egui-phosphor = "0.15.0"
+egui_dock = { version = "0.23.0", features = ["serde"] }
+syntect = { version = "5.3.0", default-features = false, features = ["default-fancy"] }
+notify = "9.0.1"
+rfd = "0.18.0"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+chrono = "0.4.46"
+regex = "1.13.2"
+ignore = "0.4.35"
 memmap2 = "0.9.12"
 # Drawing SVG files, with their text. No picture decoding and no compressed SVG: see `svg.rs`.
-resvg = { version = "0.48", default-features = false, features = ["text", "system-fonts"] }
-roxmltree = "0.21"
+resvg = { version = "0.51.0", default-features = false, features = ["text", "system-fonts"] }
+roxmltree = "0.21.3"
 # Syntax trees for the editor's outline and folding, behind the `tree-sitter` feature: each
 # grammar is C to compile, which not every machine building gitem has.
-tree-sitter = { version = "0.25", optional = true }
-tree-sitter-rust = { version = "0.24", optional = true }
-tree-sitter-python = { version = "0.25", optional = true }
-tree-sitter-javascript = { version = "0.25", optional = true }
-tree-sitter-go = { version = "0.25", optional = true }
+tree-sitter = { version = "0.27.3", optional = true }
+tree-sitter-rust = { version = "0.24.2", optional = true }
+tree-sitter-python = { version = "0.25.0", optional = true }
+tree-sitter-javascript = { version = "0.25.0", optional = true }
+tree-sitter-go = { version = "0.25.0", optional = true }
 
 [features]
 default = []
 tree-sitter = ["dep:tree-sitter", "dep:tree-sitter-rust", "dep:tree-sitter-python", "dep:tree-sitter-javascript", "dep:tree-sitter-go"]
 
 [target.'cfg(windows)'.dependencies]
-raw-window-handle = "0.6"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Security", "Win32_System_Diagnostics_Debug", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+raw-window-handle = "0.6.2"
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Security", "Win32_System_Diagnostics_Debug", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 # Quit going through the window's close, as its close button does. See `macos.rs`.
 [target.'cfg(target_os = "macos")'.dependencies]
-raw-window-handle = "0.6"
-objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder", "NSView", "NSWindow"] }
+raw-window-handle = "0.6.2"
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder", "NSView", "NSWindow"] }
 
 [dev-dependencies]
-egui_kittest = { version = "0.36", features = ["wgpu"] }
+egui_kittest = { version = "0.38.1", features = ["wgpu"] }
 gitem-testenv = { path = "../gitem-testenv" }
-sha2 = "0.11.1"
-tempfile = "3"
-ttf-parser = "0.25"
+sha2 = "0.11.3"
+tempfile = "3.27.0"
+ttf-parser = "0.25.1"

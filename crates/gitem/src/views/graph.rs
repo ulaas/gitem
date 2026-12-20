@@ -877,7 +877,7 @@ impl GraphView {
                     let is_wip = c.sha == WIP;
                     let selected = self.selected.contains(&c.sha);
                     let (rect, resp) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::click());
-                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, c.subject.as_str()));
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, c.subject.as_str()));
                     let hovered = resp.hovered();
                     let is_match = match_rows.binary_search(&i).is_ok();
                     let is_current = current_match == Some(i);
@@ -965,7 +965,7 @@ impl GraphView {
                             let shown = RefLabel { name: if *both { format!("{} {}", lab.name, icon::CLOUD_CHECK) } else { lab.name.clone() }, ..lab.clone() };
                             let lane = matches!(lab.kind, RefKind::Branch | RefKind::Remote).then(|| p.lane(r.color));
                             let br = paint_badge(&child, pos2(x, rect.top() + 3.0), ROW_H - 6.0, &shown, lane, &p);
-                            let id = ui.id().with(("badge", i, &lab.name));
+                            let id = ui.scope_id().with(("badge", i, &lab.name));
                             let bresp = ui.interact(br.intersect(clip), id, Sense::drag());
                             if lab.kind != RefKind::Stash {
                                 bresp.dnd_set_drag_payload(lab.name.clone());
@@ -1055,7 +1055,7 @@ impl GraphView {
                 }
             })
         });
-        scroll_y += out.inner.state.offset.y;
+        scroll_y += out.inner.state.clamped_offset().y;
         self.last_scroll_y = scroll_y;
         let content_h = visible.len as f32 * ROW_H;
 
@@ -1270,7 +1270,7 @@ impl GraphView {
             let lens = Rect::from_min_size(pos2(map.left(), y0), vec2(map.width(), h.min(map.bottom() - y0)));
             ui.painter().rect(lens, 3.0, p.text.gamma_multiply(if lit { 0.16 } else { 0.09 }), Stroke::new(1.0, p.text.gamma_multiply(if lit { 0.4 } else { 0.22 })), egui::StrokeKind::Inside);
         }
-        let resp = ui.interact(map, ui.id().with("minimap"), Sense::click_and_drag());
+        let resp = ui.interact(map, ui.scope_id().with("minimap"), Sense::click_and_drag());
         if (resp.clicked() || resp.dragged())
             && let Some(pos) = resp.interact_pointer_pos() {
                 let t = ((pos.y - map.top()) / map.height()).clamp(0.0, 1.0);

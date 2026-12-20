@@ -19,7 +19,7 @@ fn harness<'a>(git: GitExe, root: PathBuf) -> Harness<'a, GitemApp> {
     let mut app = GitemApp::with_settings(&ctx, gitem_core::settings::Settings::default());
     app.git = Ok(git);
     let mut opened = false;
-    let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1500.0, 1300.0)).with_max_steps(5);
+    let builder: HarnessBuilder<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1500.0, 1300.0)).with_max_steps(5);
     builder.build_ui_state(
         move |ui, app: &mut GitemApp| {
             if !opened {

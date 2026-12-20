@@ -342,13 +342,15 @@ impl RebaseView {
                             RebaseAction::Other if rebase::parse_amend(&item.text).is_some() => {
                                 let (sha, subject) = rebase::parse_amend(&item.text).unwrap_or_default();
                                 let mut changed = None;
-                                egui::ComboBox::from_id_salt(("action", i)).icon(crate::widgets::combo_caret).selected_text(RichText::new("amend").color(p.series_text(4))).width(74.0).show_ui(ui, |ui| {
+                                let combo = egui::ComboBox::from_id_salt(("action", i)).icon(crate::widgets::combo_caret).selected_text(RichText::new("amend").color(p.series_text(4))).width(74.0).show_ui(ui, |ui| {
                                     for a in RebaseAction::CHOICES {
                                         if ui.selectable_label(false, RichText::new(a.keyword()).color(action_color(a, p))).clicked() {
                                             changed = Some(a);
                                         }
                                     }
-                                }).response.on_hover_text("Replaces the commit before it, message and all, as git does for an amend! commit");
+                                }).response;
+                                crate::widgets::accessible_name(&combo, "Action");
+                                combo.on_hover_text("Replaces the commit before it, message and all, as git does for an amend! commit");
                                 ui.label(RichText::new(gitem_core::util::prefix(&sha, 8)).monospace().color(p.faint));
                                 ui.add(egui::Label::new(RichText::new(&subject)).truncate());
                                 if let Some(action) = changed {
@@ -359,11 +361,12 @@ impl RebaseView {
                                 ui.label(RichText::new(if item.action == RebaseAction::Break { "break" } else { item.text.as_str() }).color(p.dim).monospace());
                             }
                             _ => {
-                                egui::ComboBox::from_id_salt(("action", i)).icon(crate::widgets::combo_caret).selected_text(RichText::new(item.action.keyword()).color(action_color(item.action, p))).width(74.0).show_ui(ui, |ui| {
+                                let combo = egui::ComboBox::from_id_salt(("action", i)).icon(crate::widgets::combo_caret).selected_text(RichText::new(item.action.keyword()).color(action_color(item.action, p))).width(74.0).show_ui(ui, |ui| {
                                     for a in RebaseAction::CHOICES {
                                         ui.selectable_value(&mut item.action, a, RichText::new(a.keyword()).color(action_color(a, p)));
                                     }
                                 });
+                                crate::widgets::accessible_name(&combo.response, "Action");
                                 ui.label(RichText::new(gitem_core::util::prefix(&item.sha, 8)).monospace().color(p.faint));
                                 let crossed = item.action == RebaseAction::Drop;
                                 let mut text = RichText::new(&item.text);

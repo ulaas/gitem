@@ -693,7 +693,7 @@ impl MergeView {
         let max_x = (widest as f32 * char_w + 24.0 - share).max(0.0);
         self.text_x = self.text_x.clamp(0.0, max_x);
         if max_x > 0.0 {
-            egui::Panel::bottom(ui.id().with("merge-x")).resizable(false).show_separator_line(false).show(ui, |ui| {
+            egui::Panel::bottom(ui.scope_id().with("merge-x")).resizable(false).show_separator_line(false).show(ui, |ui| {
                 // A floating bar only shows while the pointer is over its area, and this area is
                 // only the bar: it must be drawn all the time to be found at all.
                 let s = &mut ui.spacing_mut().scroll;
@@ -708,7 +708,7 @@ impl MergeView {
                 let out = egui::ScrollArea::horizontal().id_salt("merge-x-bar").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible).horizontal_scroll_offset(self.text_x).show(ui, |ui| {
                     ui.allocate_exact_size(vec2(w + max_x, 0.0), Sense::hover());
                 });
-                self.text_x = out.state.offset.x;
+                self.text_x = out.state.clamped_offset().x;
             });
         }
         if ui.rect_contains_pointer(ui.available_rect_before_wrap()) {
@@ -804,8 +804,8 @@ impl MergeView {
                     }
                     if marker.is_none() {
                         let r = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), row_h));
-                        let resp = ui.interact(r, ui.id().with(("expand", i)), Sense::click());
-                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{hidden} unchanged lines")));
+                        let resp = ui.interact(r, ui.scope_id().with(("expand", i)), Sense::click());
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{hidden} unchanged lines")));
                         ui.painter().rect_filled(r, 0.0, if resp.hovered() { pal.hover } else { pal.panel2 });
                         ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, format!("{} {hidden} unchanged lines (click to show)", crate::chrome::icon::DOTS_THREE), prop(11.0), pal.dim);
                         if resp.clicked() {

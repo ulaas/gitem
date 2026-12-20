@@ -280,7 +280,7 @@ impl VisualView {
         }
         if let Some(x) = hovered {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), ui.id().with("visual-tip"), egui::PopupAnchor::Pointer).show(|ui| {
+            egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), ui.scope_id().with("visual-tip"), egui::PopupAnchor::Pointer).show(|ui| {
                 commit_card(ui, &x.sha, &x.author, &x.email, x.time, &x.subject, &p, cx.settings.gravatar);
                 ui.label(RichText::new(format!("+{} −{} lines", x.additions, x.deletions)).monospace());
                 // A renamed file. For a folder or the whole repository, it'd be one file picked

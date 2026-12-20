@@ -79,14 +79,14 @@ The viewer and editor recognize pointer metadata without Git LFS installed. Hist
 
 ## Build from source
 
-You need the Rust toolchain (stable) and **git 2.38 or newer** on the machine.
+You need the Rust toolchain (stable), a C compiler for the TLS library (aws-lc; on Windows ARM64 that is clang-cl, from the Visual Studio component "C++ Clang Compiler for Windows"), and **git 2.38 or newer** on the machine.
 
 ```sh
 cargo build --release
 target/release/gitem [path-to-repository ...]
 ```
 
-On Linux, install the development packages for the windowing libraries first, for example `libxkbcommon-dev libwayland-dev` on Debian and Ubuntu.
+On Linux, install the development packages for the windowing libraries first, for example `libxkbcommon-dev libwayland-dev libfontconfig1-dev` on Debian and Ubuntu.
 
 - `cargo xtask install` builds it and puts it in `~/.local/bin`. It takes `--dist`, `--features` and `--to DIR` for another folder.
 - `cargo build --profile dist` makes a smaller binary in `target/dist`, and takes longer.

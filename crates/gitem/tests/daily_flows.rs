@@ -68,7 +68,7 @@ impl Fx {
         app.git = Ok(self.git.clone());
         let root = self.root.clone();
         let mut opened = false;
-        let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
+        let builder: HarnessBuilder<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
         let mut h = builder.build_ui_state(
             move |ui, app: &mut GitemApp| {
                 if !opened {

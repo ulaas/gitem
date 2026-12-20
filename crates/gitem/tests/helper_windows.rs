@@ -18,7 +18,7 @@ const PATIENCE: Duration = Duration::from_secs(180);
 
 fn harness<'a>(mode: Mode) -> Harness<'a, HelperApp> {
     let app = HelperApp::new(mode);
-    Harness::builder().with_size(vec2(1000.0, 700.0)).with_max_steps(5).build_ui_state(|ui, app: &mut HelperApp| app.frame(ui), app)
+    Harness::builder().allow_missing_glyphs().with_size(vec2(1000.0, 700.0)).with_max_steps(5).build_ui_state(|ui, app: &mut HelperApp| app.frame(ui), app)
 }
 
 fn find(h: &mut Harness<HelperApp>, label: &str) {
@@ -216,7 +216,7 @@ fn helper_windows_have_their_own_titlebar() {
     let file = d.path().join("msg");
     std::fs::write(&file, "text\n").unwrap();
     let app = HelperApp::new(Mode::Editor { path: file, text: "text\n".into(), not_utf8: false });
-    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(680.0, 474.0)).with_max_steps(5).build_ui_state(|ui, a: &mut HelperApp| a.frame(ui), app);
+    let mut h = egui_kittest::Harness::builder().allow_missing_glyphs().with_size(egui::vec2(680.0, 474.0)).with_max_steps(5).build_ui_state(|ui, a: &mut HelperApp| a.frame(ui), app);
     h.step();
     h.step();
     // On a Mac the system's own traffic lights are the controls, and none are drawn.
@@ -224,7 +224,7 @@ fn helper_windows_have_their_own_titlebar() {
         assert_eq!(h.query_by_label(name).is_some(), !gitem::chrome::NATIVE_CONTROLS, "{name}");
     }
     let prompt = HelperApp::new(Mode::Askpass { prompt: "Password".into(), value: String::new(), secret: true, confirm: false });
-    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(460.0, 204.0)).with_max_steps(5).build_ui_state(|ui, a: &mut HelperApp| a.frame(ui), prompt);
+    let mut h = egui_kittest::Harness::builder().allow_missing_glyphs().with_size(egui::vec2(460.0, 204.0)).with_max_steps(5).build_ui_state(|ui, a: &mut HelperApp| a.frame(ui), prompt);
     h.step();
     h.step();
     assert_eq!(h.query_by_label("Close window").is_some(), !gitem::chrome::NATIVE_CONTROLS);

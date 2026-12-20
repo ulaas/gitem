@@ -3,7 +3,7 @@
 //! column takes whatever width is left, so it's resized through its neighbours.
 use std::collections::{HashMap, HashSet};
 
-use egui::{Align2, CursorIcon, Rect, Response, Sense, Stroke, Ui, WidgetInfo, WidgetType, pos2, vec2};
+use egui::{Align2, CursorIcon, Rect, Response, Sense, Stroke, Ui, WidgetInfo, Role, pos2, vec2};
 use gitem_core::settings::GraphLayout;
 
 use crate::action::{Action, Cx};
@@ -206,14 +206,14 @@ impl Columns {
 
     /// The header row: labels you can drag to reorder, and dividers to resize.
     pub fn header(&mut self, ui: &mut Ui, hdr: Rect, cols: &[Col], p: &Palette, cx: &mut Cx) {
-        let base = ui.id().with("graph-columns");
+        let base = ui.scope_id().with("graph-columns");
         let at = |c: &Col| Rect::from_min_size(pos2(hdr.left() + c.x, hdr.top()), vec2(c.w, hdr.height()));
         let pointer = ui.input(|i| i.pointer.latest_pos());
         let mut dropped: Option<(&'static str, Option<&'static str>)> = None;
         for c in cols {
             let cell = at(c);
             let resp = ui.interact(cell, base.with(c.key), Sense::click_and_drag());
-            resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, format!("{} column", c.label)));
+            resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} column", c.label)));
             if self.moving == Some(c.key) {
                 ui.painter().rect_filled(cell, 0.0, p.selection);
             } else if resp.hovered() {
@@ -251,7 +251,7 @@ impl Columns {
             let hit = Rect::from_center_size(pos2(x, hdr.center().y), vec2(DIVIDER_HIT, hdr.height()));
             let resp = ui.interact(hit, base.with(("divider", cols[i].key)), Sense::click_and_drag());
             let changing = if cols[i].key == MESSAGE { cols[i + 1].label } else { cols[i].label };
-            resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, format!("Resize {changing} column")));
+            resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("Resize {changing} column")));
             let active = resp.hovered() || resp.dragged();
             if active {
                 ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);

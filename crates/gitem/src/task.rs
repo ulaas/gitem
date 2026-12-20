@@ -18,7 +18,7 @@ pub struct Task<T> {
 }
 
 fn counter(ctx: &egui::Context) -> Arc<AtomicUsize> {
-    ctx.data_mut(|d| d.get_temp_mut_or_default::<Arc<AtomicUsize>>(egui::Id::new("gitem-tasks-running")).clone())
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Arc<AtomicUsize>>(egui::Id::unique("gitem-tasks-running")).clone())
 }
 
 /// How many tasks of this context are still working, including any whose result

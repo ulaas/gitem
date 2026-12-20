@@ -56,7 +56,7 @@ pub struct Sidebar {
 /// What a row is known by once it's been clicked. A commit listed in two places is two rows,
 /// so `key` says where as well as what.
 fn row_key(key: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
-    egui::Id::new(("sidebar clicked", key))
+    egui::Id::unique(("sidebar clicked", key))
 }
 
 /// What's listed, by position in the refs. Worked out when the refs, the filter or what's
@@ -380,7 +380,7 @@ impl Sidebar {
                     }
                 }
             });
-            combo.response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Compare branches with"));
+            combo.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Compare branches with"));
             combo.response.on_hover_text("Count each local branch's commits against this one: ↑ what it has that this hasn't, ↓ what this has that it hasn't");
             if let Some(c) = pick {
                 let stored = c.as_ref().map(compare_to_ref);
@@ -444,7 +444,7 @@ impl Sidebar {
                 let p = cx.pal.clone();
                 let (rect, resp) = keyed_row(ui, ROW, false, &p, ("sidebar folder", path));
                 let name = format!("{} folder {}", if *open { "Close" } else { "Open" }, path.trim_start_matches(':'));
-                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
                 let glyph = if *open { crate::chrome::icon::CARET_DOWN } else { crate::chrome::icon::CARET_RIGHT };
                 let c = rect.center().y;
                 ui.painter().text(pos2(rect.left() + 8.0, c), egui::Align2::CENTER_CENTER, glyph, prop(11.0), if resp.hovered() { p.text } else { p.faint });
@@ -467,7 +467,7 @@ impl Sidebar {
         let picked = !b.is_remote && self.picked.contains(&b.name);
         let key = row_key(("branch", b.is_remote, &b.name));
         let (rect, resp) = keyed_row(ui, ROW, picked || self.clicked == Some(key), &p, ("sidebar branch", b.is_remote, &b.name));
-        resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, picked, label));
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, picked, label));
         // Coloured as its lane is in the graph, where it's there to be.
         let lane = cx.data.lane_of(&b.name);
         let text_color = match lane {
@@ -483,7 +483,7 @@ impl Sidebar {
             // of its own, or Down would land on the next row's caret and not its row.
             let caret = ui.interact(hit, resp.id.with("expand"), Sense::CLICK);
             let name = format!("{} {}", if open { "Collapse" } else { "Expand" }, b.name);
-            caret.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
+            caret.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
             let glyph = if open { crate::chrome::icon::CARET_DOWN } else { crate::chrome::icon::CARET_RIGHT };
             ui.painter().text(pos2(rect.left() + 8.0, rect.center().y), egui::Align2::CENTER_CENTER, glyph, prop(11.0), if caret.hovered() { p.text } else { p.faint });
             let side = side_key(ui, &resp);
@@ -693,7 +693,7 @@ impl Sidebar {
                     let (rect, resp) = keyed_row(ui, ROW, self.clicked == Some(key), &p, ("sidebar tag", &t.name));
                     paint_text(ui, egui::Rect::from_min_max(rect.min + vec2(8.0, 0.0), rect.max), &format!("◆ {}", t.name), prop(12.5), p.dim);
                     // Painted, so this is how a screen reader or a test gets its name.
-                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, t.name.as_str()));
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t.name.as_str()));
                     let resp = if t.subject.is_empty() { resp } else { resp.on_hover_text(&t.subject) };
                     if resp.clicked() {
                         self.clicked = Some(key);
@@ -720,7 +720,7 @@ impl Sidebar {
                 let key = row_key(("stash", &s.sha));
                 let (rect, resp) = row(ui, ROW, self.clicked == Some(key), &p);
                 paint_text(ui, egui::Rect::from_min_max(rect.min + vec2(8.0, 0.0), rect.max), &s.message, prop(12.5), p.dim);
-                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, s.message.as_str()));
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, s.message.as_str()));
                 let resp = resp.on_hover_text(format!("{} on {}", s.selector, s.branch));
                 if resp.clicked() {
                     self.clicked = Some(key);
@@ -751,7 +751,7 @@ impl Sidebar {
                     ui.painter().text(pos2(rect.right() - 11.0, rect.center().y), egui::Align2::CENTER_CENTER, crate::chrome::icon::CHECK_CIRCLE, prop(13.5), p.accent);
                 }
                 paint_text(ui, egui::Rect::from_min_max(rect.min + vec2(8.0, 0.0), pos2(right, rect.bottom())), &name, prop(12.5), if w.is_current { p.text } else { p.dim });
-                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name.as_str()));
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name.as_str()));
                 let resp = resp.on_hover_text(if w.is_current { format!("{}\nOpen here", w.path) } else { w.path.clone() });
                 if resp.clicked() {
                     self.clicked = Some(key);
@@ -807,7 +807,7 @@ impl Sidebar {
                 let key = row_key(("submodule", &s.path));
                 let (rect, resp) = row(ui, ROW, self.clicked == Some(key), &p);
                 paint_text(ui, egui::Rect::from_min_max(rect.min + vec2(8.0, 0.0), rect.max), &s.path, prop(12.5), p.dim);
-                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, s.path.as_str()));
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, s.path.as_str()));
                 if resp.on_hover_text(&s.url).clicked() {
                     self.clicked = Some(key);
                     cx.open(Tab::Tools(Box::default()));
@@ -863,8 +863,8 @@ fn tracking_heading(ui: &mut Ui, glyph: &str, title: &str, count: u32, color: eg
         right = btn.left() - 4.0;
     }
     let text = format!("{title} ({count})");
-    let label = ui.interact(egui::Rect::from_min_max(pos2(rect.left() + 30.0, rect.top()), pos2(right, rect.bottom())), ui.id().with(("tracking", title)), Sense::hover());
-    label.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &text));
+    let label = ui.interact(egui::Rect::from_min_max(pos2(rect.left() + 30.0, rect.top()), pos2(right, rect.bottom())), ui.scope_id().with(("tracking", title)), Sense::hover());
+    label.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
     paint_text(ui, label.rect, &text, prop(11.5), color);
     label.on_hover_text(text.as_str());
     clicked
@@ -884,7 +884,7 @@ fn listed_commits(ui: &mut Ui, cx: &mut Cx, clicked: &mut Option<egui::Id>, list
     for c in list {
         let key = list_key.with(&c.sha);
         let (rect, resp) = row(ui, ROW, *clicked == Some(key), &p);
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, c.subject.as_str()));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, c.subject.as_str()));
         paint_avatar(ui, pos2(rect.left() + 37.0, rect.center().y), 7.0, &c.author_name, &c.author_email, &p, cx.settings.gravatar);
         paint_text(ui, egui::Rect::from_min_max(rect.min + vec2(49.0, 0.0), rect.max), &c.subject, prop(12.5), p.text);
         let resp = resp.on_hover_ui(|ui| commit_card(ui, &c.sha, &c.author_name, &c.author_email, c.author_time, &c.subject, &p, cx.settings.gravatar));
@@ -904,11 +904,11 @@ fn listed_commits(ui: &mut Ui, cx: &mut Cx, clicked: &mut Option<egui::Id>, list
 /// in a fainter colour. Returns which action was clicked.
 #[allow(clippy::too_many_arguments)]
 fn section(ui: &mut Ui, salt: &str, glyph: &str, tint: egui::Color32, title: &str, detail: &str, default_open: bool, actions: &[(&str, &str)], p: &crate::theme::Palette, body: impl FnOnce(&mut Ui)) -> Option<usize> {
-    let id = ui.id().with(salt);
+    let id = ui.scope_id().with(salt);
     let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, default_open);
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), SECTION_ROW), Sense::click());
     let name = format!("{title} section");
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
     let lit = ui.rect_contains_pointer(rect);
     if lit {
         ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), 4.0, p.hover);
@@ -924,7 +924,7 @@ fn section(ui: &mut Ui, salt: &str, glyph: &str, tint: egui::Color32, title: &st
     for (i, (icon, label)) in actions.iter().enumerate().rev() {
         let r = egui::Rect::from_min_size(pos2(right - ACTION, y - 11.0), vec2(ACTION, 22.0));
         let a = ui.interact(r, id.with(("action", i)), Sense::click());
-        a.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, *label));
+        a.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, *label));
         if a.hovered() {
             ui.painter().rect_filled(r, 4.0, p.button_hover);
         }

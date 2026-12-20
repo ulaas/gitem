@@ -3,7 +3,7 @@
 //! quick in repositories with many thousands of files.
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use egui::{Align2, Rect, Sense, Stroke, Ui, WidgetInfo, WidgetType, pos2, vec2};
+use egui::{Align2, Rect, Sense, Stroke, Ui, WidgetInfo, Role, pos2, vec2};
 use gitem_core::model::{FileStatus, StatusEntry};
 use gitem_core::repo::DiffSource;
 use gitem_core::util::fuzzy_score;
@@ -259,8 +259,8 @@ impl FilesView {
             for row in &rows[range] {
                 let is_selected = selected.as_deref() == Some(row.path.as_str());
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
-                let resp = ui.interact(rect, egui::Id::new(("sidebar file", &row.path)), Sense::click());
-                resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, row.name.as_str()));
+                let resp = ui.interact(rect, egui::Id::unique(("sidebar file", &row.path)), Sense::click());
+                resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, row.name.as_str()));
                 paint_row(ui, row, rect, is_selected, resp.hovered(), &p);
                 focus_ring(ui, &resp, &p);
                 keep_neighbours_in_view(ui, rect, &resp);
@@ -397,8 +397,8 @@ pub fn view_switch(ui: &mut Ui, now: SideView, p: &Palette) -> Option<SideView> 
         let w = if all_names { even } else if on { on_w } else { off_w };
         let r = Rect::from_min_size(pos2(x, rect.top()), vec2(w, rect.height()));
         x += w;
-        let resp = ui.interact(r, ui.id().with(("sidebar-view", name)), Sense::click());
-        resp.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, name));
+        let resp = ui.interact(r, ui.scope_id().with(("sidebar-view", name)), Sense::click());
+        resp.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, name));
         if resp.hovered() && !on {
             ui.painter().rect_filled(r.shrink2(vec2(2.0, 2.0)), 4.0, p.hover);
         }

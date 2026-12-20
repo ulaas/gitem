@@ -795,7 +795,7 @@ const RESTRICTED_NOTE: &str = "While they're off, files that use a filter can lo
 /// The id egui_dock gives a tab's title in a pane. It's internal to that crate, so if
 /// an upgrade changes it the markers simply disappear; a test watches for that.
 pub fn dock_tab_id(path: egui_dock::NodePath, tab: usize) -> egui::Id {
-    egui::Id::new(DOCK_ID).with((path.surface, "surface")).with((path.node, "node")).with((tab, "tab"))
+    egui::Id::unique(DOCK_ID).with((path.surface, "surface")).with((path.node, "node")).with((tab, "tab"))
 }
 
 /// A thin line on top of each pane's active tab, like the repository tabs have. The
@@ -876,7 +876,7 @@ impl TabViewer for Viewer<'_> {
     /// With the repository in it: egui keeps undo history and scroll positions by id, and
     /// one repository's message mustn't come back with Ctrl+Z in another's commit box.
     fn id(&mut self, tab: &mut Tab) -> egui::Id {
-        egui::Id::new((&self.cx.repo.root, tab.key()))
+        egui::Id::unique((&self.cx.repo.root, tab.key()))
     }
 
     /// Slanted for a preview, as a diff or a file clicked in IDE mode is reused for the next
@@ -1012,7 +1012,7 @@ fn recent_row(ui: &mut Ui, width: f32, path: &str, p: &Palette) -> egui::Respons
     use egui::{Rect, pos2, vec2};
 
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 50.0), Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Link, true, path));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, path));
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     if !ui.is_rect_visible(rect) {
         return resp;
@@ -1059,7 +1059,7 @@ fn dialog_backdrop(ctx: &egui::Context, controls_width: f32) {
     let top = egui::Rect::from_min_max(screen.min, egui::pos2(screen.max.x - controls_width, screen.min.y + chrome::TITLE_BAR_HEIGHT));
     let rest = egui::Rect::from_min_max(egui::pos2(screen.min.x, top.max.y), screen.max);
     for (id, rect, is_title) in [("dialog-backdrop", rest, false), ("dialog-backdrop-title", top, true)] {
-        let area = egui::Area::new(id.into()).order(egui::Order::Middle).fixed_pos(rect.min).constrain(false).sense(Sense::click_and_drag()).interactable(true);
+        let area = egui::Area::new(egui::Id::unique(id)).order(egui::Order::Middle).fixed_pos(rect.min).constrain(false).sense(Sense::click_and_drag()).interactable(true);
         if !is_title {
             ctx.memory_mut(|m| m.set_modal_layer(area.layer()));
         }
@@ -1140,11 +1140,14 @@ struct Confirm {
     repo: Option<PathBuf>,
 }
 
+/// Where a screenshot arrives, once asked for.
+pub type ShotTaken = Receiver<std::sync::Arc<egui::ColorImage>>;
+
 /// Unattended capture for visual checks: `--shot file.png`.
 pub struct Shot {
     pub path: PathBuf,
     pub at: Instant,
-    pub sent: bool,
+    pub taken: Option<ShotTaken>,
     pub script: Vec<String>,
 }
 
@@ -2497,7 +2500,7 @@ impl GitemApp {
                 ui.painter().rect_filled(egui::Rect::from_center_size(rect.center(), egui::vec2(26.0, 26.0)), 4.0, p.hover.gamma_multiply(hover));
             }
             chrome::paint_logo(ui.painter(), egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(18.0 + 2.0 * hover)));
-            logo.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "About gitem"));
+            logo.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "About gitem"));
             crate::widgets::focus_ring(ui, &logo, &p);
             if logo.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("About gitem").clicked() {
                 out.push(Action::About);
@@ -2563,7 +2566,7 @@ impl GitemApp {
                 ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
                 ui.visuals_mut().widgets.inactive.bg_stroke = egui::Stroke::NONE;
                 let plus = ui.menu_button(chrome::icon::PLUS, |ui| self.open_menu(ui, out)).response;
-                plus.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Open a repository"));
+                plus.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Open a repository"));
                 plus.on_hover_text("Open a repository (Ctrl+O)");
             });
         });
@@ -2710,7 +2713,7 @@ impl GitemApp {
                 out.push(Action::Run(ops::pull(pull_mode(&self.settings.pull_mode), self.settings.pull_autostash)));
             }
             let pull_more = crate::widgets::small_button(ui, chrome::icon::CARET_DOWN);
-            pull_more.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Pull options"));
+            pull_more.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Pull options"));
             if pull_more.on_hover_text("Pull options").clicked() {
                 out.push(Action::Form(forms::pull_form()));
             }
@@ -2731,7 +2734,7 @@ impl GitemApp {
                 }
             }
             let push_more = crate::widgets::small_button(ui, chrome::icon::CARET_DOWN);
-            push_more.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Push options"));
+            push_more.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Push options"));
             if push_more.on_hover_text("Push options").clicked() {
                 out.push(Action::Form(forms::push_form_guarding(branch.clone(), remotes.clone(), upstream.is_some(), self.settings.confirm_destructive, tab.data.base_branch())));
             }
@@ -3441,7 +3444,7 @@ impl GitemApp {
                     ToastKind::Note => (egui_phosphor::regular::INFO, p.accent, p.button_border),
                 };
                 let frame = egui::Frame::new().fill(p.panel).stroke(egui::Stroke::new(1.0, edge)).corner_radius(theme::radius::MODAL).shadow(p.popup_shadow()).inner_margin(margin);
-                let shown = egui::Area::new(egui::Id::new("toast").with(i)).fixed_pos(bottom - outer).order(egui::Order::Foreground).show(ctx, |ui| {
+                let shown = egui::Area::new(egui::Id::unique("toast").with(i)).fixed_pos(bottom - outer).order(egui::Order::Foreground).show(ctx, |ui| {
                     ui.multiply_opacity(opacity);
                     frame.show(ui, |ui| {
                         ui.set_width(inner.x);
@@ -3452,7 +3455,7 @@ impl GitemApp {
                             ui.add(egui::Label::new(galley.clone()).selectable(true));
                             // To dismiss it sooner.
                             let (rect, x) = ui.allocate_exact_size(egui::vec2(CLOSE, CLOSE), egui::Sense::click());
-                            x.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Close notification"));
+                            x.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Close notification"));
                             let x = x.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Close notification");
                             if x.hovered() {
                                 ui.painter().circle_filled(rect.center(), 9.0, p.hover);
@@ -3487,7 +3490,7 @@ impl GitemApp {
         // The offer of an update, which stays until it's answered. About has the same.
         if self.update_notice && self.update_found.is_some() && !self.about_open && self.shot.is_none() {
             let mut out = Vec::new();
-            egui::Area::new("update-notice".into()).anchor(Align2::RIGHT_BOTTOM, [-14.0, -34.0 - toasts_height]).order(egui::Order::Foreground).show(ctx, |ui| {
+            egui::Area::new(egui::Id::unique("update-notice")).anchor(Align2::RIGHT_BOTTOM, [-14.0, -34.0 - toasts_height]).order(egui::Order::Foreground).show(ctx, |ui| {
                 egui::Frame::new().fill(p.panel).stroke(egui::Stroke::new(1.0, p.accent)).shadow(p.popup_shadow()).inner_margin(egui::Margin::symmetric(12, 9)).corner_radius(theme::radius::MODAL).show(ui, |ui| {
                     crate::update_view::offer(ui, &self.update_status, &p, &mut out, true);
                 });
@@ -3818,16 +3821,17 @@ impl GitemApp {
         let ctx = ui.ctx().clone();
         let Some(s) = &mut self.shot else { return };
         ctx.request_repaint_after(Duration::from_millis(100));
-        if !s.sent && s.at.elapsed() > Duration::from_secs(3) {
-            s.sent = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+        if s.taken.is_none() && s.at.elapsed() > Duration::from_secs(3) {
+            let (send, taken) = channel();
+            s.taken = Some(taken);
+            ctx.request_screenshot(move |image| {
+                let _ = send.send(image);
+            });
         }
-        let image = ctx.input(|i| {
-            i.events.iter().find_map(|e| if let egui::Event::Screenshot { image, .. } = e { Some(image.clone()) } else { None })
-        });
+        let image = s.taken.as_ref().and_then(|t| t.try_recv().ok());
         if let Some(img) = image {
-            let [w, h] = img.size;
-            let bytes: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_array()).collect();
+            let [w, h] = img.resolution();
+            let bytes: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_array()).collect();
             if let Some(buf) = ::image::RgbaImage::from_raw(w as u32, h as u32, bytes) {
                 let _ = buf.save(&s.path);
             }
@@ -4168,7 +4172,7 @@ impl GitemApp {
         self.shortcuts(&ctx, &mut out);
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let pal = self.pal.clone();
-            egui::Area::new("drop-hint".into()).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).order(egui::Order::Foreground).interactable(false).show(&ctx, |ui| {
+            egui::Area::new(egui::Id::unique("drop-hint")).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).order(egui::Order::Foreground).interactable(false).show(&ctx, |ui| {
                 egui::Frame::new().fill(pal.panel2).stroke(egui::Stroke::new(1.0, pal.accent)).inner_margin(egui::Margin::symmetric(16, 10)).corner_radius(6.0).show(ui, |ui| ui.label("Drop to open its repository"));
             });
         }
@@ -4382,7 +4386,7 @@ impl GitemApp {
             let beside_right = if inspect_shown && !below { HALF_GAP } else { GAP };
             let mut viewer = Viewer { cx: Cx { repo, data, settings: &self.settings, pal: &pal, update: &self.update_status, out: &mut out, dialog_open, in_front: true }, front, pane_sizes, panes, zoomed };
             egui::CentralPanel::no_frame().frame(egui::Frame::new().outer_margin(egui::Margin { left: beside_left, right: beside_right, top: 0, bottom: 0 })).show(ui, |ui| {
-                DockArea::new(dock).id(egui::Id::new(DOCK_ID)).style(style).show_add_buttons(true).show_leaf_collapse_buttons(false).show_leaf_close_all_buttons(false).show_inside(ui, &mut viewer);
+                DockArea::new(dock).id(egui::Id::unique(DOCK_ID)).style(style).show_add_buttons(true).show_leaf_collapse_buttons(false).show_leaf_close_all_buttons(false).show_inside(ui, &mut viewer);
                 paint_active_tab_markers(ui, dock, &pal);
                 // egui_dock shows a grab cursor on any hovered tab. Keep the usual pointer
                 // until a tab is actually being dragged, which has its own cursor.
@@ -4396,7 +4400,7 @@ impl GitemApp {
                 let width = (screen_w - 60.0).min(if which == Peek::Details { DETAILS_WIDTH } else { SIDEBAR_WIDTH });
                 let top = chrome::TITLE_BAR_HEIGHT + 34.0;
                 let (anchor, x) = if which == Peek::Details { (Align2::RIGHT_TOP, -2.0) } else { (Align2::LEFT_TOP, rail_room) };
-                let shown = egui::Area::new("side-peek".into()).order(egui::Order::Middle).anchor(anchor, [x, top]).show(&ctx, |ui| {
+                let shown = egui::Area::new(egui::Id::unique("side-peek")).order(egui::Order::Middle).anchor(anchor, [x, top]).show(&ctx, |ui| {
                     egui::Frame::popup(ui.style()).fill(pal.panel).show(ui, |ui| {
                         ui.set_width(width);
                         ui.set_height(ctx.content_rect().height() - top - 40.0);

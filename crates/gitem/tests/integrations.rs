@@ -230,7 +230,7 @@ impl Fx {
         app.git = Ok(self.git.clone());
         let root = self.root.clone();
         let mut opened = false;
-        let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
+        let builder: HarnessBuilder<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
         let mut h = builder.build_ui_state(
             move |ui, app: &mut GitemApp| {
                 if !opened {
@@ -1295,7 +1295,7 @@ fn no_repo_harness(f: &Fx, settings: Settings) -> Harness<'static, GitemApp> {
     let ctx = egui::Context::default();
     let mut app = GitemApp::with_settings(&ctx, Settings { details_on_open: false, ..settings });
     app.git = Ok(f.git.clone());
-    let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
+    let builder: HarnessBuilder<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
     builder.build_ui_state(|ui, app: &mut GitemApp| app.frame(ui), app)
 }
 

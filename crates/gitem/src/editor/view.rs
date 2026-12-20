@@ -312,7 +312,7 @@ pub fn show(ui: &mut Ui, ed: &mut Editor, look: &Look) -> Shown {
         // Only what's in view takes the mouse: the whole text can be millions of pixels tall.
         let resp = ui.interact(view_rect, id, Sense::click_and_drag());
         let name = format!("Text of {}", ed.path);
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, &name));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Unknown, true, &name));
         if resp.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::Text);
         }

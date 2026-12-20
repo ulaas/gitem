@@ -221,7 +221,7 @@ impl Inventory {
                 if cell.is_positive() {
                     paint_path(ui, cell, &file.path, &p);
                 }
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{}  {label}", file.path)));
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{}  {label}", file.path)));
                 if response.clicked() {
                     cx.open(Tab::file(&file.path, None, None));
                 }

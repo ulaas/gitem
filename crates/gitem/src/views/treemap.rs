@@ -146,7 +146,7 @@ impl TreemapView {
         if let Some(i) = hit {
             let (path, v) = items[i];
             let label = if self.mode == Mode::Size { format!("{v} bytes") } else { format!("{v} commits") };
-            egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), ui.id().with("tm-tip"), egui::PopupAnchor::Pointer).show(|ui| {
+            egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), ui.scope_id().with("tm-tip"), egui::PopupAnchor::Pointer).show(|ui| {
                 ui.label(path.as_str());
                 ui.label(RichText::new(label).small().color(p.dim));
             });

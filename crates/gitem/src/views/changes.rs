@@ -576,7 +576,7 @@ impl ChangesView {
                     self.line(ui, cx, st, &list, at, &mut picked, menu_key);
                 }
             });
-            self.list_scroll = (shown.state.offset.y, shown.inner_rect.height());
+            self.list_scroll = (shown.state.clamped_offset().y, shown.inner_rect.height());
         }
         self.list = Some(list);
         if let Some(picked) = picked {
@@ -1184,7 +1184,7 @@ fn line_file<'s>(list: &ListCache, st: &'s RepoStatus, line: Line) -> Option<(Se
 
 fn folder_row(ui: &mut Ui, r: &Row, open: bool, count: usize, p: &crate::theme::Palette) -> egui::Response {
     let (rect, resp) = row(ui, ROW_H, false, p);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, r.name.as_str()));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, r.name.as_str()));
     tree_guides(ui, rect, r.depth, p);
     let x = rect.left() + r.depth as f32 * TREE_INDENT;
     let y = rect.center().y;
@@ -1277,7 +1277,7 @@ fn conflict_row(ui: &mut Ui, cx: &mut Cx, e: &StatusEntry, leaf: Leaf, state: &m
     let is_current = state.is_current(Section::Conflicts, &e.path);
     let (rect, resp) = row(ui, ROW_H, is_current, &p);
     let (depth, shown) = leaf.unwrap_or((0, &e.path));
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, e.path.as_str()));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, e.path.as_str()));
     if leaf.is_some() {
         tree_guides(ui, rect, depth, &p);
     }

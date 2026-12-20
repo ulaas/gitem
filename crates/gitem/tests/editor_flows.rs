@@ -54,7 +54,7 @@ fn harness(f: &Fx, ide: bool) -> Harness<'static, GitemApp> {
     app.git = Ok(f.git.clone());
     let root = f.root.clone();
     let mut opened = false;
-    let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1400.0, 900.0)).with_max_steps(5).with_step_dt(1.0 / 60.0);
+    let builder: HarnessBuilder<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1400.0, 900.0)).with_max_steps(5).with_step_dt(1.0 / 60.0);
     builder.build_ui_state(
         move |ui, app: &mut GitemApp| {
             if !opened {

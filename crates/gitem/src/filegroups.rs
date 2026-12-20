@@ -270,7 +270,7 @@ pub fn button(ui: &mut Ui, settings: &Settings, out: &mut Vec<Action>, p: &Palet
 /// as a file's row. `key` tells it from the same kind's heading in another list on screen.
 pub fn heading(ui: &mut Ui, key: impl Hash + std::fmt::Debug, kind: Kind, count: usize, open: bool, p: &Palette) -> (Rect, Response) {
     let (rect, resp) = keyed_row(ui, 22.0, false, p, (key, kind));
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, kind.label()));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, kind.label()));
     if !ui.is_rect_visible(rect) {
         return (rect, resp);
     }

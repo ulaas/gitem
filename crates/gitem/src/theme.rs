@@ -502,7 +502,7 @@ pub fn apply(ctx: &egui::Context, p: &Palette, scale: f32, reduce_motion: bool) 
     v.window_fill = p.panel;
     v.extreme_bg_color = p.bg;
     v.faint_bg_color = p.panel2;
-    v.code_bg_color = p.panel2;
+    v.code.bg_color = p.panel2;
     v.hyperlink_color = readable(p.accent, p.text, p.panel2, 4.5);
     v.warn_fg_color = p.warn;
     v.error_fg_color = p.danger;
@@ -604,7 +604,7 @@ mod tests {
         let has = |family: &FontFamily, c: char| {
             defs.families[family].iter().filter(|name| !name.starts_with("system:")).any(|name| {
                 let data = &defs.font_data[name];
-                ttf_parser::Face::parse(&data.font, data.index).is_ok_and(|face| face.glyph_index(c).is_some())
+                ttf_parser::Face::parse((*data.font).as_ref(), data.index).is_ok_and(|face| face.glyph_index(c).is_some())
             })
         };
         fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {

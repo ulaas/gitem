@@ -7,32 +7,32 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-similar = "3"
-regex = "1"
-chrono = "0.4"
-ureq = { version = "3", features = ["json", "platform-verifier"] }
-directories = "6"
-md5 = "0.8"
-thiserror = "2"
-rusqlite = { version = "0.42", features = ["bundled"] }
-grep-searcher = "0.1.17"
-grep-regex = "0.1.14"
-grep-matcher = "0.1.9"
-ignore = "0.4.34"
-sha2 = "0.11.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+similar = "3.3.0"
+regex = "1.13.2"
+chrono = "0.4.46"
+ureq = { version = "3.6.0", features = ["json", "platform-verifier"] }
+directories = "6.0.0"
+md5 = "0.8.1"
+thiserror = "2.0.21"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+grep-searcher = "0.1.18"
+grep-regex = "0.1.15"
+grep-matcher = "0.1.10"
+ignore = "0.4.35"
+sha2 = "0.11.3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # renamex_np, to swap gitem.app for its update in one step, and kill, to tell whether a process lives.
-libc = "0.2"
+libc = "0.2.192"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_System_Threading"] }
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_System_Threading"] }
 
 [dev-dependencies]
 gitem-testenv = { path = "../gitem-testenv" }
-proptest = { version = "1", default-features = false, features = ["std"] }
-tempfile = "3"
-rcgen = "0.14"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+tempfile = "3.27.0"
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }

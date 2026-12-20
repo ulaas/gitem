@@ -67,7 +67,7 @@ fn harness<'a>(f: &Fx) -> Harness<'a, GitemApp> {
     app.git = Ok(f.git.clone());
     let root = f.root.clone();
     let mut opened = false;
-    let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
+    let builder: HarnessBuilder<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
     builder.build_ui_state(
         move |ui, app: &mut GitemApp| {
             if !opened {
@@ -270,7 +270,7 @@ fn harness_with<'a>(f: &Fx, settings: gitem_core::settings::Settings) -> Harness
     app.git = Ok(f.git.clone());
     let root = f.root.clone();
     let mut opened = false;
-    let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
+    let builder: HarnessBuilder<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
     builder.build_ui_state(
         move |ui, app: &mut GitemApp| {
             if !opened {
@@ -297,7 +297,8 @@ fn the_branch_compared_with_is_remembered_for_the_repository() {
     h.query(compare()).unwrap().click();
     h.step();
     h.step();
-    h.get_all_by_label("side").last().unwrap().click();
+    // The list hangs under the box in the tree, apart from the branch of that name in the sidebar.
+    h.query(compare()).unwrap().get_by_label("side").click();
     pump(&mut h, |a| !a.settings.branch_compare.is_empty(), "the choice saved");
     assert_eq!(h.state().settings.branch_compare.values().collect::<Vec<_>>(), vec!["refs/heads/side"]);
 
@@ -313,7 +314,7 @@ fn the_branch_compared_with_is_remembered_for_the_repository() {
     h.query(compare()).unwrap().click();
     h.step();
     h.step();
-    h.get_all_by_label("Nothing").last().unwrap().click();
+    h.query(compare()).unwrap().get_by_label("Nothing").click();
     pump(&mut h, |a| a.settings.branch_compare.is_empty(), "the choice forgotten");
     no_errors(&h);
 }
@@ -772,7 +773,7 @@ fn large_history_stays_responsive() {
     app.git = Ok(f.git.clone());
     let root = f.root.clone();
     let mut opened = false;
-    let mut h: Harness<GitemApp> = Harness::builder().with_size(vec2(1500.0, 940.0)).with_max_steps(5).build_ui_state(
+    let mut h: Harness<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1500.0, 940.0)).with_max_steps(5).build_ui_state(
         move |ui, app: &mut GitemApp| {
             if !opened {
                 opened = true;
@@ -1334,7 +1335,7 @@ fn context_menus_work_on_graph_rows_and_sidebar_branches() {
     h.get_by_label("first").click_secondary();
     h.step();
     h.step();
-    click(&mut h, "Create ⏵");
+    click(&mut h, "Create");
     pump_for_label(&mut h, "Create tag here…");
     click(&mut h, "Create tag here…");
     for _ in 0..3 {
@@ -1390,7 +1391,7 @@ fn reword_from_the_menu_opens_a_plan_with_that_commit_marked() {
     h.get_by_label("second").click_secondary();
     h.step();
     h.step();
-    click(&mut h, "Rewrite history ⏵");
+    click(&mut h, "Rewrite history");
     click(&mut h, "Drop…");
     pump_for_label(&mut h, "Rebase 2 commits");
     let action = h.state().repos[0].dock.iter_all_tabs().find_map(|(_, t)| if let Tab::Rebase(r) = t { r.items.iter().find(|i| i.text == "second").map(|i| i.action) } else { None });
@@ -2678,7 +2679,7 @@ fn settings_work_with_no_repository_open() {
     let ctx = egui::Context::default();
     let mut app = GitemApp::with_settings(&ctx, gitem_core::settings::Settings { details_on_open: false, ..Default::default() });
     app.git = Ok(real_git());
-    let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
+    let builder: HarnessBuilder<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
     let mut h = builder.build_ui_state(|ui, app: &mut GitemApp| app.frame(ui), app);
     h.step();
     assert!(h.query_by_label("Open folder…").is_some());
@@ -3202,7 +3203,7 @@ fn the_commit_graph_loads_more_from_a_bar_and_then_says_nothing() {
     app.git = Ok(f.git.clone());
     let root = f.root.clone();
     let mut opened = false;
-    let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
+    let builder: HarnessBuilder<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
     let mut h = builder.build_ui_state(
         move |ui, app: &mut GitemApp| {
             if !opened {
@@ -3575,7 +3576,7 @@ fn one_long_line_leaves_the_new_side_of_a_side_by_side_diff_on_screen() {
     let row = long.1.center();
     h.event(egui::Event::PointerMoved(row));
     h.step();
-    h.event(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(-400.0, 0.0), phase: egui::TouchPhase::Move, modifiers: egui::Modifiers::NONE });
+    h.event(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(-400.0, 0.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: egui::Modifiers::NONE });
     for _ in 0..30 {
         h.step();
     }
@@ -4752,7 +4753,7 @@ fn app_with_git(path: &Path) -> Harness<'static, GitemApp> {
     let ctx = egui::Context::default();
     let settings = gitem_core::settings::Settings { git_path: path.to_string_lossy().into_owned(), ..Default::default() };
     let app = GitemApp::with_settings(&ctx, settings);
-    Harness::builder().with_size(vec2(1500.0, 940.0)).with_max_steps(5).build_ui_state(|ui, app: &mut GitemApp| app.frame(ui), app)
+    Harness::builder().allow_missing_glyphs().with_size(vec2(1500.0, 940.0)).with_max_steps(5).build_ui_state(|ui, app: &mut GitemApp| app.frame(ui), app)
 }
 
 #[test]
@@ -4908,7 +4909,7 @@ fn folders_in_a_long_changes_tree_still_open_and_close() {
     app.git = Ok(f.git.clone());
     let root = f.root.clone();
     let mut opened = false;
-    let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
+    let builder: HarnessBuilder<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
     let mut h = builder.build_ui_state(
         move |ui, app: &mut GitemApp| {
             if !opened {
@@ -5777,7 +5778,7 @@ fn menu_presets_refuse_a_merge_and_a_commit_from_elsewhere() {
     h.get_by_label("the merge").click_secondary();
     h.step();
     h.step();
-    click(&mut h, "Rewrite history ⏵");
+    click(&mut h, "Rewrite history");
     click(&mut h, "Drop…");
     pump_for_error(&mut h);
     assert!(h.state().errors_showing()[0].contains("merge commit"), "{:?}", h.state().errors_showing());
@@ -5788,7 +5789,7 @@ fn menu_presets_refuse_a_merge_and_a_commit_from_elsewhere() {
     h.get_by_label("on elsewhere").click_secondary();
     h.step();
     h.step();
-    click(&mut h, "Rewrite history ⏵");
+    click(&mut h, "Rewrite history");
     click(&mut h, "Reword…");
     pump_for_error(&mut h);
     assert!(h.state().errors_showing()[0].contains("isn't on the current branch"), "{:?}", h.state().errors_showing());
@@ -5807,7 +5808,7 @@ fn recompose_opens_the_composer_only_on_the_go_ahead() {
     h.get_by_label("first").click_secondary();
     h.step();
     h.step();
-    click(&mut h, "Rewrite history ⏵");
+    click(&mut h, "Rewrite history");
     click(&mut h, "Recompose from here…");
     pump_for_label(&mut h, "Cancel");
     for _ in 0..3 {
@@ -6020,7 +6021,7 @@ fn long_conflict_lines_can_be_scrolled_to_their_end() {
     let start = painted_text(&h).into_iter().find(|(_, _, t)| t.starts_with("ooo")).expect("ours is on screen");
     h.event(egui::Event::PointerMoved(row));
     h.step();
-    h.event(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(-400.0, 0.0), phase: egui::TouchPhase::Move, modifiers: egui::Modifiers::NONE });
+    h.event(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(-400.0, 0.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: egui::Modifiers::NONE });
     for _ in 0..30 {
         h.step();
     }
@@ -6031,12 +6032,12 @@ fn long_conflict_lines_can_be_scrolled_to_their_end() {
     assert!(h.query_by_label("Take ours").is_some(), "the conflict's buttons stay where they are");
 
     // A mouse with only an up-and-down wheel scrolls sideways with Shift held.
-    h.event(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(4000.0, 0.0), phase: egui::TouchPhase::Move, modifiers: egui::Modifiers::NONE });
+    h.event(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(4000.0, 0.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: egui::Modifiers::NONE });
     for _ in 0..30 {
         h.step();
     }
     assert_eq!(merge_view_of(&h).unwrap().text_scroll(), 0.0, "back at the start");
-    h.event(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -400.0), phase: egui::TouchPhase::Move, modifiers: egui::Modifiers::SHIFT });
+    h.event(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -400.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: egui::Modifiers::SHIFT });
     for _ in 0..30 {
         h.step();
     }
@@ -6908,7 +6909,7 @@ fn welcome_pins_and_filters_repository_paths() {
     let ctx = egui::Context::default();
     let mut app = GitemApp::with_settings(&ctx, settings);
     app.git = Ok(real_git());
-    let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1200.0, 800.0)).with_max_steps(5);
+    let builder: HarnessBuilder<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1200.0, 800.0)).with_max_steps(5);
     let mut h = builder.build_ui_state(|ui, app: &mut GitemApp| app.frame(ui), app);
     pump_for_label(&mut h, "Z:/work/two");
     let search = h.query_all_by_role(egui::accesskit::Role::TextInput).max_by_key(|n| n.rect().left() as i32).unwrap();
@@ -6933,7 +6934,7 @@ fn a_recent_repository_can_be_forgotten() {
     let ctx = egui::Context::default();
     let mut app = GitemApp::with_settings(&ctx, settings);
     app.git = Ok(real_git());
-    let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1200.0, 800.0)).with_max_steps(5);
+    let builder: HarnessBuilder<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1200.0, 800.0)).with_max_steps(5);
     let mut h = builder.build_ui_state(|ui, app: &mut GitemApp| app.frame(ui), app);
     h.step();
     pump_for_label(&mut h, "Z:/gone/one");
@@ -7090,7 +7091,7 @@ fn sized_harness<'a>(f: &Fx, size: egui::Vec2, settings: gitem_core::settings::S
     app.git = Ok(f.git.clone());
     let root = f.root.clone();
     let mut opened = false;
-    Harness::builder().with_size(size).with_max_steps(5).build_ui_state(
+    Harness::builder().allow_missing_glyphs().with_size(size).with_max_steps(5).build_ui_state(
         move |ui, app: &mut GitemApp| {
             if !opened {
                 opened = true;
@@ -7110,7 +7111,7 @@ fn fast_clock_harness<'a>(f: &Fx) -> Harness<'a, GitemApp> {
     app.git = Ok(f.git.clone());
     let root = f.root.clone();
     let mut opened = false;
-    Harness::builder().with_size(vec2(1500.0, 940.0)).with_max_steps(5).with_step_dt(1.0 / 60.0).build_ui_state(
+    Harness::builder().allow_missing_glyphs().with_size(vec2(1500.0, 940.0)).with_max_steps(5).with_step_dt(1.0 / 60.0).build_ui_state(
         move |ui, app: &mut GitemApp| {
             if !opened {
                 opened = true;
@@ -7310,10 +7311,17 @@ fn a_click_as_a_dialog_appears_does_nothing() {
     settle(&mut h);
     let ctx = h.ctx.clone();
     h.state_mut().apply_action(&ctx, Action::Confirm { title: "Delete it".into(), body: "Sure?".into(), label: "Do it".into(), op: ops::tag_create("too-soon", None, None, false) });
+    // A window is sized, unseen, in its first frame. The frames after it follow at once, well
+    // inside the harness's usual step of time, which is longer than a dialog takes to settle.
+    h.step();
+    let shown = h.ctx.input(|i| i.time);
+    h.input_mut().time = Some(shown + 0.01);
     h.step();
     // In the first moments, as the second half of a double click would be.
     h.get_by_label("Do it").click();
+    h.input_mut().time = Some(shown + 0.02);
     h.step();
+    h.input_mut().time = None;
     assert_no_op_started(&mut h, "that click wasn't aimed at this");
     assert!(h.query_by_label("Do it").is_some(), "the question is still there");
     click(&mut h, "Do it");
@@ -7631,7 +7639,7 @@ fn the_commit_menu_fits_a_short_window() {
     pump_for_label(&mut h, "second");
     h.get_by_label("second").click_secondary();
     wait_until_quiet(&mut h);
-    for item in ["Show details", "Copy SHA", "Export ⏵"] {
+    for item in ["Show details", "Copy SHA", "Export"] {
         let r = h.get_by_label(item).rect();
         assert!(r.top() >= 0.0 && r.bottom() <= 500.0, "{item} at {r:?}");
     }
@@ -7946,7 +7954,7 @@ fn welcome_harness<'a>(f: &Fx) -> Harness<'a, GitemApp> {
     let ctx = egui::Context::default();
     let mut app = GitemApp::with_settings(&ctx, gitem_core::settings::Settings { details_on_open: false, ..Default::default() });
     app.git = Ok(f.git.clone());
-    let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
+    let builder: HarnessBuilder<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1500.0, 940.0)).with_max_steps(5);
     builder.build_ui_state(|ui, app: &mut GitemApp| app.frame(ui), app)
 }
 
@@ -8344,7 +8352,7 @@ fn a_click_on_a_row_in_a_commits_list_of_refs_opens_it_and_stays() {
     h.get_by_label_contains("refs here").click();
     wait_until_quiet(&mut h);
     // Rows that were in a scroll area used to be there but clipped, outside the window.
-    let name = "Branch ref25 ⏵";
+    let name = "Branch ref25";
     pump_for_label(&mut h, name);
     let at = h.get_by_label(name).rect();
     assert!(at.bottom() <= 500.0, "{at:?}");
@@ -8394,7 +8402,7 @@ fn the_branch_pickers_list_can_be_scrolled_and_a_row_clicked() {
     h.input_mut().events.push(egui::Event::PointerMoved(over));
     let t = Instant::now();
     while row(&h).bottom() > window_bottom - 100.0 {
-        h.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -60.0), phase: egui::TouchPhase::Move, modifiers: egui::Modifiers::NONE });
+        h.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -60.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: egui::Modifiers::NONE });
         h.step();
         assert!(t.elapsed() < PATIENCE, "it never scrolled: {:?}", row(&h));
         std::thread::sleep(Duration::from_millis(15));

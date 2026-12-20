@@ -219,7 +219,7 @@ impl FileView {
             if *font_missing {
                 ui.label(RichText::new(crate::svg::FONT_MISSING).small().color(pal.warn));
             }
-            let size = t.size_vec2();
+            let size = t.resolution_vec2();
             egui::ScrollArea::both().id_salt("file-svg").auto_shrink([false, false]).show(ui, |ui| {
                 let fit = (ui.available_width() / size.x).min(ui.available_height() / size.y).min(1.0);
                 ui.image((t.id(), size * fit));
@@ -392,7 +392,7 @@ impl FileView {
             }
         }
         if d.binary && let Some(t) = &self.picture {
-            let size = t.size_vec2();
+            let size = t.resolution_vec2();
             ui.label(RichText::new(format!("{} × {} px", size.x as u32, size.y as u32)).small().color(pal.faint));
             egui::ScrollArea::both().id_salt("file-picture").auto_shrink([false, false]).show(ui, |ui| {
                 let fit = (ui.available_width() / size.x).min(ui.available_height() / size.y).min(1.0);
@@ -693,7 +693,7 @@ impl FileView {
                             paint_text(ui, Rect::from_min_size(gr.min + vec2(26.0, 0.0), vec2(gutter - 28.0, row_h)), &text, prop(font - 2.0), if same { pal.faint } else { pal.dim });
                         }
                     }
-                    let gresp = ui.interact(gr, ui.id().with(("blame", i)), Sense::click());
+                    let gresp = ui.interact(gr, ui.scope_id().with(("blame", i)), Sense::click());
                     if !b.is_uncommitted() {
                         let gresp = gresp.on_hover_ui(|ui| {
                             commit_card(ui, &b.sha, &b.author, &b.author_email, b.author_time, &b.summary, &pal, cx.settings.gravatar);
@@ -711,7 +711,7 @@ impl FileView {
                     let r = Rect::from_min_size(rect.min, vec2(gutter - 2.0, row_h));
                     ui.painter().rect_filled(r, 0.0, pal.heat(t));
                     if !b.is_uncommitted() {
-                        let g = ui.interact(r, ui.id().with(("heat", i)), Sense::click()).on_hover_ui(|ui| commit_card(ui, &b.sha, &b.author, &b.author_email, b.author_time, &b.summary, &pal, cx.settings.gravatar));
+                        let g = ui.interact(r, ui.scope_id().with(("heat", i)), Sense::click()).on_hover_ui(|ui| commit_card(ui, &b.sha, &b.author, &b.author_email, b.author_time, &b.summary, &pal, cx.settings.gravatar));
                         if g.clicked() {
                             cx.inspect(&b.sha);
                         }
@@ -733,7 +733,7 @@ impl FileView {
                     pal.del_fg,
                     Stroke::NONE,
                 ));
-                let id = ui.id().with(("del", i));
+                let id = ui.scope_id().with(("del", i));
                 ui.interact(Rect::from_center_size(pos2(rect.left() + gutter + 3.0, y), vec2(8.0, 8.0)), id, Sense::hover()).on_hover_text(format!("{} deleted here", plural(*n, "line", "lines")));
             }
 

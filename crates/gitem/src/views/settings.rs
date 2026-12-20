@@ -1,6 +1,6 @@
 //! Application settings. Edits go to a working copy and apply immediately through
 //! `Action::Settings`, which also saves them, so there's no Save button.
-use egui::{Align, Align2, CursorIcon, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, WidgetInfo, WidgetType, pos2, vec2};
+use egui::{Align, Align2, CursorIcon, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, WidgetInfo, Role, pos2, vec2};
 use gitem_core::ai::AiProvider;
 use gitem_core::editors::{self, Editor};
 use gitem_core::forge::ForgeKind;
@@ -224,7 +224,7 @@ impl<'a> Group<'a> {
         let ui = &mut *self.ui;
         ui.add_space(8.0);
         let width = (ui.available_width() - 56.0).max(120.0);
-        let id = ui.id().with(("switch", label));
+        let id = ui.scope_id().with(("switch", label));
         let t = ui.ctx().animate_bool_responsive(id.with("anim"), *on);
         let row = ui.horizontal(|ui| {
             Self::caption(ui, width, label, hint, p);
@@ -238,7 +238,7 @@ impl<'a> Group<'a> {
         });
         let hit = row.response.rect.expand2(vec2(0.0, 8.0));
         let resp = ui.interact(hit, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-        resp.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, true, *on, label));
+        resp.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, *on, label));
         if resp.clicked() {
             *on = !*on;
         }
@@ -249,7 +249,7 @@ impl<'a> Group<'a> {
 /// A titled card of rows.
 fn group(ui: &mut Ui, title: &str, p: &Palette, body: impl FnOnce(&mut Group)) {
     ui.add_space(16.0);
-    let jump = ui.id().with("jump");
+    let jump = ui.scope_id().with("jump");
     let target = ui.data(|d| d.get_temp::<&'static str>(jump)) == Some(title);
     let header = ui.label(RichText::new(title).font(crate::theme::semibold(ui.ctx(), 14.0)).color(if target { p.accent } else { p.text }));
     if target {
@@ -277,8 +277,8 @@ pub(crate) fn segmented<T: PartialEq + Clone>(ui: &mut Ui, value: &mut T, option
         let r = Rect::from_min_size(pos2(x, rect.top()), vec2(g.size().x + 2.0 * PAD, rect.height()));
         x = r.right();
         let on = v == value;
-        let resp = ui.interact(r, ui.id().with(("segment", *name)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-        resp.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, *name));
+        let resp = ui.interact(r, ui.scope_id().with(("segment", *name)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        resp.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, *name));
         if on {
             ui.painter().rect_filled(r.shrink(1.0), 4.0, p.accent);
         } else if resp.hovered() {
@@ -310,7 +310,7 @@ fn theme_picker(ui: &mut Ui, value: &mut ThemeChoice, accent: &str, dark: bool, 
             let on = *value == choice;
             let (outer, resp) = ui.allocate_exact_size(vec2(112.0, 94.0), Sense::click());
             let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
-            resp.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, format!("{name} theme")));
+            resp.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, format!("{name} theme")));
             if resp.clicked() {
                 *value = choice;
             }
@@ -348,7 +348,7 @@ fn theme_picker(ui: &mut Ui, value: &mut ThemeChoice, accent: &str, dark: bool, 
 fn swatch(ui: &mut Ui, color: egui::Color32, name: &str, on: bool, p: &Palette) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
     let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
-    resp.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, name));
+    resp.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, name));
     let c = rect.center();
     if on || resp.hovered() {
         ui.painter().circle_stroke(c, 13.5, Stroke::new(if on { 2.0 } else { 1.0 }, if on { p.text } else { p.dim }));
@@ -435,7 +435,7 @@ impl SettingsView {
                     ui.add_space(2.0);
                     ui.add(egui::Label::new(RichText::new(self.page.intro()).color(p.dim)).wrap());
                     if let Some(title) = self.jump.take() {
-                        ui.data_mut(|d| d.insert_temp(ui.id().with("jump"), title));
+                        ui.data_mut(|d| d.insert_temp(ui.scope_id().with("jump"), title));
                     }
                     match self.page {
                         Page::Appearance => self.appearance(ui, &mut s, &p),
@@ -496,7 +496,7 @@ impl SettingsView {
     fn pages(&mut self, ui: &mut Ui, p: &Palette) {
         for page in Page::ALL {
             let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
-            resp.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, self.page == page, page.name()));
+            resp.widget_info(|| WidgetInfo::selected(Role::Button, true, self.page == page, page.name()));
             let on = self.page == page;
             if on {
                 ui.painter().rect_filled(rect, 6.0, p.selection);

@@ -169,7 +169,7 @@ pub fn commit_list(ui: &mut Ui, cx: &mut Cx, list: &[Commit], selected: &mut Opt
         for i in range {
             let c = &list[i];
             let (rect, resp) = keyed_row(ui, row_h, selected.as_deref() == Some(&c.sha), &p, ("history", &c.sha));
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, c.subject.as_str()));
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, c.subject.as_str()));
             paint_avatar(ui, egui::pos2(rect.left() + 18.0, rect.center().y), 11.0, &c.author_name, &c.author_email, &p, cx.settings.gravatar);
             let right = rect.right() - 76.0;
             let top = egui::Rect::from_min_max(egui::pos2(rect.left() + 36.0, rect.top() + 3.0), egui::pos2(right, rect.top() + 20.0));

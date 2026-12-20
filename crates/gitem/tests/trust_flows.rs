@@ -86,7 +86,7 @@ impl Hostile {
 fn run_app(paths: &[PathBuf]) -> Harness<'static, GitemApp> {
     let ctx = egui::Context::default();
     let app = GitemApp::new(&ctx, paths);
-    Harness::builder().with_size(vec2(1500.0, 940.0)).with_max_steps(5).build_ui_state(|ui, app: &mut GitemApp| app.frame(ui), app)
+    Harness::builder().allow_missing_glyphs().with_size(vec2(1500.0, 940.0)).with_max_steps(5).build_ui_state(|ui, app: &mut GitemApp| app.frame(ui), app)
 }
 
 fn settled(h: &mut Harness<GitemApp>) {
@@ -107,6 +107,8 @@ fn settled(h: &mut Harness<GitemApp>) {
 
 fn click_button(h: &mut Harness<GitemApp>, label: &str) {
     h.get_by_role_and_label(egui::accesskit::Role::Button, label).click();
+    // A window that opens is sized, unseen, in its first frame.
+    h.step();
     h.step();
     h.step();
 }
@@ -447,7 +449,7 @@ fn only_web_links_can_be_clicked_through() {
         assert!(!gitem::widgets::is_web_link(bad), "{bad}");
     }
     let clicked = |url: &'static str| {
-        let mut h = Harness::builder().with_size(vec2(300.0, 100.0)).build_ui(move |ui| gitem::widgets::web_link(ui, "#12", url));
+        let mut h = Harness::builder().allow_missing_glyphs().with_size(vec2(300.0, 100.0)).build_ui(move |ui| gitem::widgets::web_link(ui, "#12", url));
         h.run();
         h.get_by_label("#12").click();
         h.step();

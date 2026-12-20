@@ -58,7 +58,7 @@ fn harness(f: &Fx, ide: bool) -> Harness<'static, GitemApp> {
     app.git = Ok(f.git.clone());
     let root = f.root.clone();
     let mut opened = false;
-    let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1400.0, 900.0)).with_max_steps(5).with_step_dt(1.0 / 60.0);
+    let builder: HarnessBuilder<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1400.0, 900.0)).with_max_steps(5).with_step_dt(1.0 / 60.0);
     let mut h = builder.build_ui_state(
         move |ui, app: &mut GitemApp| {
             if !opened {
@@ -313,7 +313,7 @@ fn twenty_thousand_results_stay_quick() {
     eprintln!("20,000 results in {took:?}");
     assert!(took < Duration::from_secs(20), "{took:?}");
     let still = median_frame_ms(&mut h, 60, |_| {});
-    let down = egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: vec2(0.0, -6.0), modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move };
+    let down = egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: vec2(0.0, -6.0), modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel };
     let row = h.query_all_by_role(Role::Button).find(|n| n.accesskit_node().label().is_some_and(|l| l.starts_with("gen/"))).expect("a result").rect().center();
     h.hover_at(row);
     let scrolling = median_frame_ms(&mut h, 60, |h| h.event(down.clone()));

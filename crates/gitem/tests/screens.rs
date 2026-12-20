@@ -163,7 +163,7 @@ impl Fx {
         app.git = Ok(self.git.clone());
         let root = self.root.clone();
         let mut opened = false;
-        let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1280.0, 800.0)).with_max_steps(5);
+        let builder: HarnessBuilder<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1280.0, 800.0)).with_max_steps(5);
         let mut h = builder.build_ui_state(
             move |ui, app: &mut GitemApp| {
                 if !opened {
@@ -266,7 +266,7 @@ fn scene_set(out: &Out, theme: ThemeChoice) {
         let ctx = egui::Context::default();
         let mut app = GitemApp::with_settings(&ctx, settings);
         app.git = Ok(f.git.clone());
-        let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1280.0, 800.0)).with_max_steps(5);
+        let builder: HarnessBuilder<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1280.0, 800.0)).with_max_steps(5);
         let mut fonts = false;
         let mut h = builder.build_ui_state(
             move |ui, app: &mut GitemApp| {
@@ -1209,7 +1209,7 @@ fn site_harness(git: &GitExe, root: &Path, tweak: impl FnOnce(&mut Settings)) ->
     app.git = Ok(git.clone());
     let root = root.to_path_buf();
     let mut opened = false;
-    let builder: HarnessBuilder<GitemApp> = Harness::builder().with_size(vec2(1440.0, 900.0)).with_max_steps(5);
+    let builder: HarnessBuilder<GitemApp> = Harness::builder().allow_missing_glyphs().with_size(vec2(1440.0, 900.0)).with_max_steps(5);
     let mut h = builder.build_ui_state(
         move |ui, app: &mut GitemApp| {
             if !opened {

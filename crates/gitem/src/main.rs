@@ -240,7 +240,7 @@ fn run_app(args: &[String]) -> i32 {
             if restarted {
                 a.apply_action(&cc.egui_ctx, gitem::action::Action::Toast(gitem::action::ToastKind::Note, "The graphics driver restarted, so gitem reopened.".to_string()));
             }
-            a.shot = shot.map(|path| app::Shot { path, at: Instant::now(), sent: false, script: Vec::new() });
+            a.shot = shot.map(|path| app::Shot { path, at: Instant::now(), taken: None, script: Vec::new() });
             Ok(Box::new(a))
         }),
     );

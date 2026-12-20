@@ -3,7 +3,7 @@
 //! workspaces with batch actions.
 use std::collections::HashMap;
 
-use egui::{Align, Align2, CursorIcon, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, WidgetInfo, WidgetType, pos2, vec2};
+use egui::{Align, Align2, CursorIcon, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, WidgetInfo, Role, pos2, vec2};
 use gitem_core::model::*;
 use gitem_core::settings::Workspace;
 use gitem_core::{Repo, ops};
@@ -253,13 +253,13 @@ impl HomeView {
                     paint_text(ui, Rect::from_min_size(inner.min + vec2(0.0, 40.0), vec2(inner.width(), 14.0)), sub, prop(11.5), *sub_color);
                     let what = format!("{label}: {value}, {sub}");
                     if *click {
-                        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, what.as_str()));
+                        resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, what.as_str()));
                         focus_ring(ui, &resp, &p);
                         if resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Open Changes").clicked() {
                             open_changes = true;
                         }
                     } else {
-                        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, what.as_str()));
+                        resp.widget_info(|| WidgetInfo::labeled(Role::Label, true, what.as_str()));
                     }
                 }
             });
@@ -362,7 +362,7 @@ impl HomeView {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for c in list {
                     let (rect, resp) = row(ui, 34.0, false, &p);
-                    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, c.subject.as_str()));
+                    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, c.subject.as_str()));
                     paint_avatar(ui, pos2(rect.left() + 15.0, rect.center().y), 10.0, &c.author_name, &c.author_email, &p, cx.settings.gravatar);
                     let text = Rect::from_min_max(pos2(rect.left() + 34.0, rect.top()), pos2(rect.right() - 8.0, rect.bottom()));
                     paint_text(ui, Rect::from_min_size(text.min + vec2(0.0, 3.0), vec2(text.width(), 16.0)), &c.subject, prop(12.5), p.text);
@@ -396,7 +396,7 @@ impl HomeView {
             ui.spacing_mut().item_spacing.y = 0.0;
             for b in branches {
                 let (rect, resp) = row(ui, 38.0, b.is_current, &p);
-                resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, b.name.as_str()));
+                resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, b.name.as_str()));
                 // A dot for each: filled where you are.
                 let dot = pos2(rect.left() + 13.0, rect.top() + 12.0);
                 if b.is_current {
@@ -754,7 +754,7 @@ impl HomeView {
             ui.spacing_mut().item_spacing.y = 0.0;
             for s in &list {
                 let (rect, resp) = row(ui, 26.0, false, &p);
-                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, s.name.as_str()));
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, s.name.as_str()));
                 paint_text(ui, egui::Rect::from_min_size(rect.min + egui::vec2(8.0, 0.0), egui::vec2(200.0, 26.0)), &s.name, prop(13.0), p.text);
                 let detail = match &s.error {
                     Some(e) => e.clone(),

@@ -178,7 +178,7 @@ fn fonts() -> &'static (Arc<usvg::fontdb::Database>, Option<usvg::fontdb::ID>) {
     FONTS.get_or_init(|| {
         let mut db = usvg::fontdb::Database::new();
         db.load_system_fonts();
-        let own = egui::FontDefinitions::default().font_data.get("Ubuntu-Light").and_then(|f| db.load_font_source(usvg::fontdb::Source::Binary(Arc::new(f.font.to_vec()))).first().copied());
+        let own = egui::FontDefinitions::default().font_data.get("Ubuntu-Light").and_then(|f| db.load_font_source(usvg::fontdb::Source::Binary(f.font.clone())).first().copied());
         (Arc::new(db), own)
     })
 }
@@ -190,36 +190,56 @@ fn named_font_is_missing(families: &[usvg::FontFamily], db: &usvg::fontdb::Datab
     names.len() == families.len() && !names.is_empty() && !db.faces().any(|face| face.families.iter().any(|(name, _)| names.iter().any(|n| name.eq_ignore_ascii_case(n))))
 }
 
-fn options(fontdb: Arc<usvg::fontdb::Database>, own_font: Option<usvg::fontdb::ID>, missing: Arc<AtomicBool>) -> usvg::Options<'static> {
-    let (chosen, by_character) = (usvg::FontResolver::default_font_selector(), usvg::FontResolver::default_fallback_selector());
-    let missing_one = missing.clone();
-    usvg::Options {
-        resources_dir: None,
-        fontdb,
-        font_resolver: usvg::FontResolver {
-            // Nothing it asks for loads anything: these only choose among what's already here.
-            select_font: Box::new(move |font, db| {
-                if named_font_is_missing(font.families(), db) {
-                    missing_one.store(true, Ordering::Relaxed);
-                    return own_font.or_else(|| chosen(font, db));
-                }
-                let found = chosen(font, db).or(own_font);
-                if found.is_none() {
-                    missing_one.store(true, Ordering::Relaxed);
-                }
-                found
-            }),
-            select_fallback: Box::new(move |c, used, db| {
-                let found = by_character(c, used, db);
-                if found.is_none() {
-                    missing.store(true, Ordering::Relaxed);
-                }
-                found
-            }),
-        },
+/// Fonts for text, from `fontdb` and nowhere else: nothing a file asks for loads anything, these
+/// only choose among what's already here. Notes when the text wanted something that isn't.
+struct Fonts {
+    db: Arc<usvg::fontdb::Database>,
+    chosen: usvg::FontdbResolver,
+    /// The one gitem came with, as the resolver knows it.
+    own: Option<usvg::FontKey>,
+    missing: Arc<AtomicBool>,
+}
+
+impl Fonts {
+    fn new(db: Arc<usvg::fontdb::Database>, own_font: Option<usvg::fontdb::ID>, missing: Arc<AtomicBool>) -> Self {
+        // The resolver numbers the faces in the database's order.
+        let own = own_font.and_then(|id| db.faces().position(|face| face.id == id)).map(|i| usvg::FontKey(i as u64));
+        let shared = db.clone();
+        Self { db, chosen: usvg::FontdbResolver::new(move || shared), own, missing }
+    }
+}
+
+impl usvg::FontResolver for Fonts {
+    fn select_font(&self, font: &usvg::Font) -> Option<usvg::FontKey> {
+        if named_font_is_missing(font.families(), &self.db) {
+            self.missing.store(true, Ordering::Relaxed);
+            return self.own.or_else(|| self.chosen.select_font(font));
+        }
+        let found = self.chosen.select_font(font).or(self.own);
+        if found.is_none() {
+            self.missing.store(true, Ordering::Relaxed);
+        }
+        found
+    }
+
+    fn select_fallback(&self, c: char, font: &usvg::Font, used: &[usvg::FontKey]) -> Option<usvg::FontKey> {
+        let found = self.chosen.select_fallback(c, font, used);
+        if found.is_none() {
+            self.missing.store(true, Ordering::Relaxed);
+        }
+        found
+    }
+
+    fn load(&self, key: usvg::FontKey) -> Option<usvg::FontData> {
+        self.chosen.load(key)
+    }
+}
+
+fn resolvers(fonts: &Fonts) -> usvg::Resolvers<'_> {
+    usvg::Resolvers {
         // A path, an address or embedded data: nothing's fetched, opened or decoded.
-        image_href_resolver: usvg::ImageHrefResolver { resolve_data: Box::new(|_, _, _| None), resolve_string: Box::new(|_, _| None) },
-        ..Default::default()
+        image_href: usvg::ImageHrefResolver { resolve_data: Box::new(|_, _, _, _| None), resolve_string: Box::new(|_, _, _| None) },
+        font: fonts,
     }
 }
 
@@ -244,7 +264,8 @@ fn draw(text: &str) -> Result<Drawn, String> {
 
 fn draw_with(text: &str, db: Arc<usvg::fontdb::Database>, own: Option<usvg::fontdb::ID>) -> Result<Drawn, String> {
     let missing = Arc::new(AtomicBool::new(false));
-    let tree = usvg::Tree::from_str(text, &options(db, own, missing.clone())).map_err(|e| e.to_string())?;
+    let fonts = Fonts::new(db, own, missing.clone());
+    let tree = usvg::Tree::from_str(text, &usvg::Options::default(), &resolvers(&fonts)).map_err(|e| e.to_string())?;
     let size = tree.size();
     let (w, h) = (size.width(), size.height());
     if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {
@@ -282,12 +303,12 @@ fn answer(result: &Result<Drawn, String>) -> Vec<u8> {
     let mut out = MAGIC.to_vec();
     match result {
         Ok(d) => {
-            out.reserve_exact(PICTURE_HEADER + d.image.pixels.len() * 4);
+            out.reserve_exact(PICTURE_HEADER + d.image.pixels().len() * 4);
             out.push(0);
-            out.extend_from_slice(&(d.image.size[0] as u32).to_le_bytes());
-            out.extend_from_slice(&(d.image.size[1] as u32).to_le_bytes());
+            out.extend_from_slice(&(d.image.resolution()[0] as u32).to_le_bytes());
+            out.extend_from_slice(&(d.image.resolution()[1] as u32).to_le_bytes());
             out.push(d.font_missing as u8);
-            out.extend(d.image.pixels.iter().flat_map(|p| p.to_array()));
+            out.extend(d.image.pixels().iter().flat_map(|p| p.to_array()));
         }
         Err(why) => {
             out.push(1);
@@ -705,14 +726,14 @@ mod tests {
     const RED: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="red"/></svg>"#;
 
     fn opaque(i: &egui::ColorImage) -> usize {
-        i.pixels.iter().filter(|p| p.a() > 0).count()
+        i.pixels().iter().filter(|p| p.a() > 0).count()
     }
 
     #[test]
     fn an_ordinary_one_is_drawn_and_a_small_one_enlarged_a_little() {
         let d = render(RED.as_bytes()).unwrap();
-        assert_eq!(d.image.size, [40, 20], "at twice its size");
-        assert_eq!(d.image.pixels[0], egui::Color32::from_rgb(255, 0, 0));
+        assert_eq!(d.image.resolution(), [40, 20], "at twice its size");
+        assert_eq!(d.image.pixels()[0], egui::Color32::from_rgb(255, 0, 0));
         assert!(!d.font_missing);
     }
 
@@ -790,12 +811,12 @@ mod tests {
         let doc = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="900" height="900">{}</svg>"#, r#"<text x="1" y="50" font-size="40">Some words</text>"#.repeat(2_000));
         let t = Instant::now();
         let d = render(doc.as_bytes()).unwrap();
-        assert!(d.image.size[0] <= 2048 && opaque(&d.image) > 0);
+        assert!(d.image.resolution()[0] <= 2048 && opaque(&d.image) > 0);
         eprintln!("2,000 text elements: {:?}", t.elapsed());
         for huge in [r#"font-size="100000000""#, r#"font-size="1" letter-spacing="1e30""#, r#"font-size="1e30""#] {
             let doc = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="90" height="90"><text x="1" y="50" {huge}>Words</text></svg>"#);
             if let Ok(d) = render(doc.as_bytes()) {
-                assert!(d.image.size[0] <= 2048, "{huge}");
+                assert!(d.image.resolution()[0] <= 2048, "{huge}");
             }
         }
     }
@@ -816,8 +837,8 @@ mod tests {
     fn a_good_answer_comes_back_as_it_went() {
         let d = render(RED.as_bytes()).unwrap();
         let back = read_answer(&answer(&Ok(d))).unwrap();
-        assert_eq!(back.image.size, [40, 20]);
-        assert_eq!(back.image.pixels[0], egui::Color32::from_rgb(255, 0, 0));
+        assert_eq!(back.image.resolution(), [40, 20]);
+        assert_eq!(back.image.pixels()[0], egui::Color32::from_rgb(255, 0, 0));
         assert!(!back.font_missing);
         assert_eq!(read_answer(&answer(&Err("It nests too deeply.".to_string()))).err().as_deref(), Some("It nests too deeply."));
         // The largest there is, at exactly what the parent's willing to read.
@@ -891,15 +912,15 @@ mod tests {
     fn huge_dimensions_come_out_at_the_largest_size_and_no_larger() {
         let t = std::time::Instant::now();
         let i = render(br#"<svg xmlns="http://www.w3.org/2000/svg" width="1000000000" height="500000000"><rect width="1000000000" height="500000000" fill="red"/></svg>"#).unwrap();
-        assert_eq!(i.image.size, [2048, 1024]);
+        assert_eq!(i.image.resolution(), [2048, 1024]);
         assert!(t.elapsed().as_secs() < 20, "{:?}", t.elapsed());
         // Past what a float holds: refused, or inside the same limit.
         if let Ok(d) = render(br#"<svg xmlns="http://www.w3.org/2000/svg" width="1e308" height="1e308"></svg>"#) {
-            assert!(d.image.size[0] <= 2048 && d.image.size[1] <= 2048, "{:?}", d.image.size);
+            assert!(d.image.resolution()[0] <= 2048 && d.image.resolution()[1] <= 2048, "{:?}", d.image.resolution());
         }
         // A wide sliver stays inside as well.
         let i = render(br#"<svg xmlns="http://www.w3.org/2000/svg" width="100000" height="1"></svg>"#).unwrap();
-        assert!(i.image.size[0] <= 2048 && i.image.size[1] >= 1, "{:?}", i.image.size);
+        assert!(i.image.resolution()[0] <= 2048 && i.image.resolution()[1] >= 1, "{:?}", i.image.resolution());
     }
 
     #[test]

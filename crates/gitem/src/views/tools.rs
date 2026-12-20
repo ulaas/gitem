@@ -429,7 +429,7 @@ impl ConfigView {
                         ui.set_min_height(22.0);
                         let key_w = 260.0_f32.min(ui.available_width() * 0.4);
                         let (key_rect, key) = ui.allocate_exact_size(egui::vec2(key_w, 22.0), egui::Sense::hover());
-                        key.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, e.key.as_str()));
+                        key.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, e.key.as_str()));
                         crate::widgets::paint_text(ui, key_rect, &e.key, crate::widgets::mono(12.0), p.text);
                         if is_editing {
                             if let Some((_, _, v)) = &mut self.editing {

@@ -41,7 +41,7 @@ pub struct HelperApp {
     error: Option<String>,
     /// Exit code and any text for stdout, once the window has an answer.
     pub result: Option<(i32, Option<String>)>,
-    shot: Option<(PathBuf, std::time::Instant, bool)>,
+    shot: Option<(PathBuf, std::time::Instant, Option<crate::app::ShotTaken>)>,
     /// Testing aid: answer without a click once the window has drawn some frames.
     accept: Option<(String, u32)>,
     #[cfg(windows)]
@@ -97,7 +97,7 @@ impl HelperApp {
     pub fn new(mode: Mode) -> Self {
         let settings = Settings::load();
         let pal = Palette::for_settings(settings.theme, &settings.accent);
-        let shot = test_switch("GITEM_SHOT").map(|p| (PathBuf::from(p), std::time::Instant::now(), false));
+        let shot = test_switch("GITEM_SHOT").map(|p| (PathBuf::from(p), std::time::Instant::now(), None));
         Self { mode, repo: repo_here(), data: RepoData::default(), settings, read_status: false, pal, themed: false, headings: false, error: None, result: None, shot, accept: test_switch("GITEM_TEST_ACCEPT").map(|v| (v.to_string_lossy().into_owned(), 0)), #[cfg(windows)] styled_window: false }
     }
 
@@ -142,7 +142,7 @@ impl HelperApp {
 
     fn askpass(ui: &mut Ui, prompt: &str, value: &mut String, secret: bool, confirm: bool, p: &Palette, result: &mut Option<(i32, Option<String>)>) {
         ui.add_space(6.0);
-        ui.label(RichText::new(prompt.trim()).color(p.text));
+        let asked = ui.label(RichText::new(prompt.trim()).color(p.text));
         ui.add_space(6.0);
         if confirm {
             ui.horizontal(|ui| {
@@ -155,7 +155,7 @@ impl HelperApp {
             });
             return;
         }
-        let r = ui.add(crate::widgets::input(value).password(secret).desired_width(f32::INFINITY));
+        let r = ui.add(crate::widgets::input(value).password(secret).desired_width(f32::INFINITY)).labelled_by(asked.id);
         r.request_focus();
         let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
         ui.add_space(6.0);
@@ -187,16 +187,19 @@ impl eframe::App for HelperApp {
             EXIT_CODE.store(code, Ordering::SeqCst);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        if let Some((path, at, sent)) = &mut self.shot {
+        if let Some((path, at, taken)) = &mut self.shot {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
-            if !*sent && at.elapsed() > std::time::Duration::from_secs(2) {
-                *sent = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+            if taken.is_none() && at.elapsed() > std::time::Duration::from_secs(2) {
+                let (send, receive) = std::sync::mpsc::channel();
+                *taken = Some(receive);
+                ctx.request_screenshot(move |image| {
+                    let _ = send.send(image);
+                });
             }
-            let image = ctx.input(|i| i.events.iter().find_map(|e| if let egui::Event::Screenshot { image, .. } = e { Some(image.clone()) } else { None }));
+            let image = taken.as_ref().and_then(|t| t.try_recv().ok());
             if let Some(img) = image {
-                let [w, h] = img.size;
-                let bytes: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_array()).collect();
+                let [w, h] = img.resolution();
+                let bytes: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_array()).collect();
                 if let Some(buf) = ::image::RgbaImage::from_raw(w as u32, h as u32, bytes) {
                     let _ = buf.save(&*path);
                 }
@@ -261,7 +264,8 @@ impl HelperApp {
                         error_box(ui, e, &p);
                     }
                     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                        ui.add(crate::widgets::text_area(text).code_editor().desired_width(f32::INFINITY).desired_rows(20));
+                        let r = ui.add(crate::widgets::text_area(text).code_editor().desired_width(f32::INFINITY).desired_rows(20));
+                        crate::widgets::accessible_name(&r, "Message");
                     });
                 }
                 mode => {

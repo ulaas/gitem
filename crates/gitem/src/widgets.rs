@@ -92,7 +92,7 @@ pub fn chip(ui: &mut Ui, text: &str, color: Color32) {
     let ink = crate::theme::chip_ink(color, ui.visuals().panel_fill, ui.visuals().text_color());
     let g = ui.painter().layout_no_wrap(text.to_string(), prop(11.0), ink);
     let (rect, resp) = ui.allocate_exact_size(g.size() + vec2(10.0, 4.0), Sense::hover());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, text));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
     ui.painter().rect(rect, 3.0, color.gamma_multiply(0.14), Stroke::new(1.0, color.gamma_multiply(0.5)), egui::StrokeKind::Inside);
     ui.painter().galley(rect.min + vec2(5.0, 2.0), g, ink);
 }
@@ -192,7 +192,7 @@ pub fn row(ui: &mut Ui, h: f32, selected: bool, p: &Palette) -> (Rect, Response)
 pub fn keyed_row(ui: &mut Ui, h: f32, selected: bool, p: &Palette, key: impl std::hash::Hash + std::fmt::Debug) -> (Rect, Response) {
     let w = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
-    let resp = ui.interact(rect, egui::Id::new(key), Sense::click());
+    let resp = ui.interact(rect, egui::Id::unique(key), Sense::click());
     row_look(ui, rect, resp, selected, p)
 }
 
@@ -201,7 +201,7 @@ pub fn keyed_row(ui: &mut Ui, h: f32, selected: bool, p: &Palette, key: impl std
 /// isn't `gained_focus`, which an arrow key's move doesn't set.
 pub fn keep_neighbours_in_view(ui: &Ui, rect: Rect, resp: &Response) {
     if resp.has_focus() {
-        let seen = egui::Id::new("row-with-focus");
+        let seen = egui::Id::unique("row-with-focus");
         if ui.data(|d| d.get_temp::<egui::Id>(seen)) != Some(resp.id) {
             ui.data_mut(|d| d.insert_temp(seen, resp.id));
             ui.scroll_to_rect_animation(rect.expand2(vec2(0.0, rect.height() * 3.5)), None, egui::style::ScrollAnimation::none());
@@ -297,7 +297,7 @@ impl Input<'_> {
         self
     }
     pub fn id_salt(mut self, salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(egui::Id::new(salt));
+        self.id_salt = Some(egui::Id::unique(salt));
         self
     }
     pub fn password(mut self, password: bool) -> Self {
@@ -316,7 +316,7 @@ impl egui::Widget for Input<'_> {
         let clearable = !self.text.as_str().is_empty() && self.text.is_mutable() && ui.is_enabled();
         // The text stops short of the ×, rather than running under it.
         let right = if clearable { 6 + SIDE as i8 + 2 } else { 6 };
-        let mut edit = egui::TextEdit::singleline(&mut *self.text).margin(egui::Margin { left: 6, right, top: 2, bottom: 2 }).min_size(vec2(0.0, crate::theme::CONTROL_HEIGHT)).vertical_align(egui::Align::Center).password(self.password);
+        let mut edit = egui::TextEdit::singleline(&mut *self.text).margin(egui::Margin { left: 6, right, top: 2, bottom: 2 }).min_size(vec2(0.0, crate::theme::CONTROL_HEIGHT)).align(egui::Align2::LEFT_CENTER).password(self.password);
         if let Some(h) = self.hint {
             edit = edit.hint_text(h);
         }
@@ -341,7 +341,7 @@ impl egui::Widget for Input<'_> {
         }
         let rect = Rect::from_center_size(pos2(resp.rect.right() - 4.0 - SIDE / 2.0, resp.rect.center().y), Vec2::splat(SIDE));
         let x = ui.interact(rect, resp.id.with("clear"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-        x.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, CLEAR_TEXT));
+        x.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, CLEAR_TEXT));
         let visuals = ui.visuals();
         let (fill, color) = if x.hovered() { (visuals.widgets.hovered.bg_fill, visuals.strong_text_color()) } else { (Color32::TRANSPARENT, visuals.weak_text_color()) };
         ui.painter().circle_filled(rect.center(), SIDE / 2.0, fill);
@@ -380,7 +380,7 @@ pub fn op_button(ui: &mut Ui, now: &crate::data::OpsNow, label: &str, op: &gitem
         _ => format!("{label}…"),
     };
     let resp = ui.add_enabled(false, egui::Button::new(shown).min_size(vec2(0.0, ui.spacing().interact_size.y))).on_disabled_hover_text(why);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, false, &text));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, false, &text));
     let tint = ui.visuals().selection.bg_fill;
     if running {
         let side = 12.0;
@@ -397,6 +397,12 @@ pub fn op_button(ui: &mut Ui, now: &crate::data::OpsNow, label: &str, op: &gitem
 
 pub fn small_button(ui: &mut Ui, text: impl Into<egui::WidgetText>) -> Response {
     ui.add(egui::Button::new(text).min_size(vec2(0.0, ui.spacing().interact_size.y)))
+}
+
+/// Gives a widget with no label of its own the name a screen reader says for it, keeping what
+/// else the widget said about itself, such as a box's text or a list's choice.
+pub fn accessible_name(resp: &Response, name: &str) {
+    resp.ctx.accesskit_node_builder(resp.id, |node| node.set_label(name));
 }
 
 pub fn text_area(text: &mut dyn egui::TextBuffer) -> egui::TextEdit<'_> {
@@ -445,7 +451,7 @@ pub fn grouped(n: usize) -> String {
 pub fn load_more_bar(ui: &mut Ui, id: &str, shown: usize, noun: &str, step: usize, busy: bool, p: &Palette) -> Option<LoadMore> {
     let mut choice = None;
     let frame = egui::Frame::new().fill(p.panel2).inner_margin(egui::Margin::symmetric(10, 5));
-    egui::Panel::bottom(egui::Id::new(id)).frame(frame).resizable(false).show(ui, |ui| {
+    egui::Panel::bottom(egui::Id::unique(id)).frame(frame).resizable(false).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(RichText::new(format!("Showing the latest {} {noun}", grouped(shown))).color(p.dim));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -532,7 +538,7 @@ pub fn keyed_file_row(ui: &mut Ui, change: &FileChange, selected: bool, p: &Pale
 }
 
 fn file_row_body(ui: &mut Ui, rect: Rect, resp: Response, change: &FileChange, depth: usize, p: &Palette) -> Response {
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, change.path.as_str()));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, change.path.as_str()));
     tree_guides(ui, rect, depth, p);
     let left = rect.left() + depth as f32 * TREE_INDENT;
     let letter = change.status.letter().to_string();
@@ -580,7 +586,7 @@ pub fn row_buttons(ui: &mut Ui, row: &Response, buttons: &[(&str, &str)], select
     for (i, (glyph, name)) in buttons.iter().enumerate() {
         let rect = Rect::from_center_size(pos2(right - W / 2.0 - STEP * i as f32, row.rect.center().y), vec2(W, h));
         let resp = ui.interact(rect, row.id.with(("row-button", i)), Sense::click()).on_hover_text(*name);
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, *name));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, *name));
         if resp.hovered() {
             ui.painter().rect(rect, 3.0, p.button, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
         }
@@ -622,7 +628,7 @@ pub fn tree_guides(ui: &Ui, rect: Rect, depth: usize, p: &Palette) {
 /// it say where it is. It keeps the full path as its accessible label.
 pub fn tree_file_row(ui: &mut Ui, change: &FileChange, name: &str, depth: usize, selected: bool, p: &Palette) -> Response {
     let (rect, resp) = row(ui, 22.0, selected, p);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, change.path.as_str()));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, change.path.as_str()));
     tree_guides(ui, rect, depth, p);
     let x = rect.left() + depth as f32 * TREE_INDENT;
     ui.painter().text(pos2(x + 10.0, rect.center().y), Align2::CENTER_CENTER, change.status.letter().to_string(), mono(12.0), status_color(change.status, p));
@@ -837,7 +843,7 @@ pub fn error_box(ui: &mut Ui, msg: &str, p: &Palette) {
     });
     // Says what it is to a screen reader, and lets a test tell a view that failed
     // to load from one that loaded.
-    frame.response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, format!("{ERROR_LABEL}{msg}")));
+    frame.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{ERROR_LABEL}{msg}")));
 }
 
 /// How the accessible label of every `error_box` starts.
@@ -884,7 +890,7 @@ pub fn spinner_row(ui: &mut Ui, text: &str, p: &Palette) {
 /// A small button showing a glyph, with a proper name for anyone who can't see that.
 pub fn small_icon_button(ui: &mut Ui, glyph: &str, name: &str, keys: &str) -> Response {
     let r = crate::widgets::small_button(ui, glyph);
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
     if keys.is_empty() { r.on_hover_text(name) } else { r.on_hover_text(format!("{name} ({keys})")) }
 }
 
@@ -964,7 +970,7 @@ pub fn key_caps(ui: &mut Ui, keys: &str, p: &Palette) -> Response {
     let widths: Vec<f32> = parts.iter().map(|g| (g.size().x + 10.0).max(20.0)).collect();
     let total = widths.iter().sum::<f32>() + 3.0 * (parts.len().saturating_sub(1)) as f32;
     let (rect, resp) = ui.allocate_exact_size(vec2(total, 20.0), Sense::hover());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, keys));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, keys));
     let mut x = rect.left();
     for (g, w) in parts.into_iter().zip(widths) {
         let r = Rect::from_min_size(pos2(x, rect.top()), vec2(w, 19.0));
@@ -980,7 +986,7 @@ pub fn key_caps(ui: &mut Ui, keys: &str, p: &Palette) -> Response {
 /// A big button: a glyph in a tinted square, a name, and a line on what it's for.
 pub fn action_tile(ui: &mut Ui, w: f32, glyph: &str, label: &str, sub: &str, p: &Palette) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 50.0), Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(sub);
     let hovered = resp.hovered();
     ui.painter().rect(rect, 8.0, if hovered { p.button_hover } else { p.button }, Stroke::new(1.0, if hovered { p.accent.gamma_multiply(0.6) } else { p.button_border }), egui::StrokeKind::Inside);

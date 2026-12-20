@@ -14,15 +14,16 @@ fn every_kind_of_control_in_a_row_is_as_tall_as_the_others() {
     let mut text = String::new();
     let mut pick = 0;
     let mut checked = false;
-    let mut h = Harness::builder().with_size(vec2(900.0, 120.0)).build_ui(move |ui| {
+    let mut h = Harness::builder().allow_missing_glyphs().with_size(vec2(900.0, 120.0)).build_ui(move |ui| {
         theme::apply(ui.ctx(), &pal, 1.0, false);
         ui.horizontal(|ui| {
             let _ = ui.button("Button");
             let _ = gitem::widgets::small_button(ui, "Small");
             ui.add(gitem::widgets::input(&mut text).hint_text("Box").desired_width(80.0));
-            egui::ComboBox::from_id_salt("menu").selected_text("Menu").show_ui(ui, |ui| {
+            let menu = egui::ComboBox::from_id_salt("menu").selected_text("Menu").show_ui(ui, |ui| {
                 ui.selectable_value(&mut pick, 0, "a");
             });
+            gitem::widgets::accessible_name(&menu.response, "Menu");
             let _ = ui.menu_button("Menu button", |_| {});
             let _ = gitem::chrome::icon_button(ui, gitem::chrome::icon::GEAR_SIX, "Icon", "", false, &pal);
             let _ = gitem::chrome::tool_button(ui, gitem::chrome::icon::ARCHIVE, pal.text, "Tool", "", false, &pal);
