@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.1 (2026-12-21)
+
+- Updated dependencies to their latest versions; TLS now uses `aws-lc-rs`.
+
 ## 0.11.0 (2026-12-17)
 
 - Group changed files by kind: Rust, C and C++, Web, Python, Docs, Build and CI and more. The stack button beside a list's filter turns it on and orders the groups by name, most files first or fewest first. It works in **Changes**, in a commit's files in Details and in the file list beside a diff, and one choice covers all three.
