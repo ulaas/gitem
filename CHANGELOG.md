@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- **Check for updates** works again where the settings file had no address to ask: the buttons were greyed out and the daily check never ran, though the switch was on. A copy with this problem can't find this release by itself. Install it by hand, or put `https://api.github.com/repos/ulaas/gitem/releases/latest` in Settings, Workflow, **Where to ask**.
+
 ## 0.11.1 (2026-12-21)
 
 - Updated dependencies to their latest versions; TLS now uses `aws-lc-rs`.

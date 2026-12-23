@@ -223,8 +223,8 @@ pub struct Settings {
     /// its `false` was.
     #[serde(default = "yes", rename = "update_check")]
     pub check_updates: bool,
-    /// Where to ask.
-    #[serde(default)]
+    /// Where to ask. No `serde(default)` of its own: that would read a file without it as an
+    /// empty address, which turns the check off, rather than as the one in `Settings::default`.
     pub update_url: String,
     #[serde(default)]
     pub last_update_check: i64,
@@ -655,6 +655,16 @@ mod tests {
         assert_eq!((r.recent_repos, r.open_repos, r.workspaces.len(), r.favorite_branches), (s.recent_repos, s.open_repos, 1, s.favorite_branches));
         assert!(r.unknown.contains_key("from_a_newer_version"));
     }
+    /// A `serde(default)` on a field wins over the struct's, and can be another value.
+    #[test]
+    fn a_setting_missing_from_the_file_gets_its_real_default() {
+        assert_eq!(parse_tolerant("{}").unwrap().0, Settings::default());
+        let (s, _) = parse_tolerant(r#"{"files_grouped": true}"#).unwrap();
+        assert_eq!(s.update_url, crate::update::DEFAULT_RELEASE_URL, "or the check for updates has nowhere to ask");
+        let (s, _) = parse_tolerant(r#"{"update_url": ""}"#).unwrap();
+        assert_eq!(s.update_url, "", "cleared by the user");
+    }
+
     use serde_json::json;
 
     fn merged(base: Value, mine: Value, disk: Value) -> Value {
