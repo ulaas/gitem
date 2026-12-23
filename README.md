@@ -88,7 +88,7 @@ target/release/gitem [path-to-repository ...]
 
 On Linux, install the development packages for the windowing libraries first, for example `libxkbcommon-dev libwayland-dev libfontconfig1-dev` on Debian and Ubuntu.
 
-- `cargo xtask install` builds it and puts it in `~/.local/bin`. It takes `--dist`, `--features` and `--to DIR` for another folder.
+- `cargo xtask install` builds it and puts it in `~/.local/bin`. It takes `--dist`, `--features` and `--to DIR` for another folder. On Linux it also adds gitem to the applications menu, with its icon, under `~/.local/share` (or `$XDG_DATA_HOME`).
 - `cargo build --profile dist` makes a smaller binary in `target/dist`, and takes longer.
 - `--features tree-sitter` gives the editor's outline and folding real syntax trees for Rust, Python, JavaScript and Go. It needs a C compiler.
 - `packaging/` has scripts for a Windows installer, a Linux AppImage and a macOS disk image (`packaging/macos/build-dmg.sh`, for Apple silicon). See [packaging/README.md](packaging/README.md).

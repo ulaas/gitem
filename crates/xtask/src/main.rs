@@ -6,7 +6,8 @@ use std::process::{Command, ExitCode};
 
 const HELP: &str = "\
 cargo xtask install [--dist] [--features LIST] [--to DIR]
-    Build gitem and put it in ~/.local/bin.
+    Build gitem and put it in ~/.local/bin. On Linux it also gets an entry in the
+    applications menu, with its icon, under $XDG_DATA_HOME or ~/.local/share.
 
     --dist            build the `dist` profile: smaller, and much longer to build
     --features LIST   build with these features, for example `tree-sitter`
@@ -58,7 +59,7 @@ impl Install {
     fn run(self) -> Result<(), String> {
         let dir = match self.to {
             Some(dir) => dir,
-            None => std::env::home_dir().filter(|h| !h.as_os_str().is_empty()).ok_or("couldn't find your home folder. Say where to install with `--to DIR`")?.join(".local").join("bin"),
+            None => home().ok_or("couldn't find your home folder. Say where to install with `--to DIR`")?.join(".local").join("bin"),
         };
         let root = workspace();
         // The cargo that's running this, which may not be the first on PATH.
@@ -82,11 +83,22 @@ impl Install {
         let target = dir.join(&name);
         place(&built, &target)?;
         println!("Installed gitem {} at {}", env!("CARGO_PKG_VERSION"), target.display());
+        if cfg!(target_os = "linux") {
+            let data = data_dir(std::env::var_os("XDG_DATA_HOME"), home()).ok_or("couldn't find your home folder, so gitem has no menu entry. Set XDG_DATA_HOME to where it should go")?;
+            // The menu starts gitem from a folder of its own choosing.
+            let program = std::path::absolute(&target).map_err(|e| format!("couldn't find the full path of {}: {e}", target.display()))?;
+            let entry = add_to_menu(&root.join("packaging").join("linux"), &data, &program)?;
+            println!("Added it to the applications menu with {}", entry.display());
+        }
         if !on_path(&dir, std::env::var_os("PATH").as_deref()) {
             println!("{} isn't on your PATH. Add it to run `gitem` from anywhere.", dir.display());
         }
         Ok(())
     }
+}
+
+fn home() -> Option<PathBuf> {
+    std::env::home_dir().filter(|h| !h.as_os_str().is_empty())
 }
 
 fn workspace() -> PathBuf {
@@ -102,16 +114,77 @@ fn target_dir(root: &Path) -> PathBuf {
     }
 }
 
-/// Copies `built` to `target`. Either it's all done or `target` is as it was: the copy is made
-/// beside `target` and renamed into place, so a gitem started meanwhile never finds half a file.
+/// The user's data folder, by the XDG rules: a relative `XDG_DATA_HOME` counts as none.
+fn data_dir(xdg: Option<std::ffi::OsString>, home: Option<PathBuf>) -> Option<PathBuf> {
+    xdg.map(PathBuf::from).filter(|d| d.is_absolute()).or_else(|| Some(home?.join(".local").join("share")))
+}
+
+/// Puts the desktop entry and the icon from `from` into the data folder `data`, and returns where
+/// the entry is. It starts `program` by its full path, as a desktop session's PATH often lacks
+/// ~/.local/bin.
+fn add_to_menu(from: &Path, data: &Path, program: &Path) -> Result<PathBuf, String> {
+    let source = from.join("gitem.desktop");
+    let text = std::fs::read_to_string(&source).map_err(|e| format!("couldn't read {}: {e}", source.display()))?;
+    let text = desktop_entry(&text, program)?;
+
+    let theme = data.join("icons").join("hicolor");
+    let icons = theme.join("256x256").join("apps");
+    let apps = data.join("applications");
+    for dir in [&icons, &apps] {
+        std::fs::create_dir_all(dir).map_err(|e| format!("couldn't make {}: {e}", dir.display()))?;
+    }
+    place(&from.join("gitem.png"), &icons.join("gitem.png"))?;
+    // A newer date on the theme's folder is how desktops know to look for new icons. Without it the
+    // icon still shows after the next login.
+    let _ = std::fs::File::open(&theme).and_then(|d| d.set_modified(std::time::SystemTime::now()));
+
+    let entry = apps.join("gitem.desktop");
+    place_with(&entry, |staged| std::fs::write(staged, text))?;
+    Ok(entry)
+}
+
+/// The desktop entry `text` with its `Exec=gitem` naming `program`.
+fn desktop_entry(text: &str, program: &Path) -> Result<String, String> {
+    let program = program.to_str().filter(|p| !p.contains(char::is_control)).ok_or_else(|| format!("a menu entry can't hold the path {}", program.display()))?;
+    let mut quoted = String::from("\"");
+    for c in program.chars() {
+        match c {
+            // Escaped once for the quotes, and that backslash again for the file.
+            '"' | '`' | '$' => quoted.extend(["\\\\", c.encode_utf8(&mut [0; 4])]),
+            '\\' => quoted.push_str("\\\\\\\\"),
+            '%' => quoted.push_str("%%"),
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('"');
+    let mut found = false;
+    let lines: Vec<String> = text
+        .lines()
+        .map(|line| match line.strip_prefix("Exec=gitem") {
+            Some(rest) => {
+                found = true;
+                format!("Exec={quoted}{rest}\n")
+            }
+            None => format!("{line}\n"),
+        })
+        .collect();
+    if found { Ok(lines.concat()) } else { Err("gitem.desktop has no `Exec=gitem` line".to_string()) }
+}
+
+/// Copies `built` to `target`, as `place_with` does.
 fn place(built: &Path, target: &Path) -> Result<(), String> {
+    place_with(target, |staged| std::fs::copy(built, staged).map(drop))
+}
+
+/// Puts what `write` makes at `target`. Either it's all done or `target` is as it was: the file is
+/// made beside `target` and renamed into place, so a gitem started meanwhile never finds half a file.
+fn place_with(target: &Path, write: impl FnOnce(&Path) -> std::io::Result<()>) -> Result<(), String> {
     let staged = target.with_file_name(format!(".gitem-install-{}", std::process::id()));
-    std::fs::copy(built, &staged).map_err(|e| format!("couldn't copy to {}: {e}", staged.display()))?;
-    let swapped = swap(&staged, target);
-    if swapped.is_err() {
+    let placed = write(&staged).map_err(|e| format!("couldn't write {}: {e}", staged.display())).and_then(|()| swap(&staged, target));
+    if placed.is_err() {
         let _ = std::fs::remove_file(&staged);
     }
-    swapped
+    placed
 }
 
 /// Windows won't replace a running program but lets it be renamed, so there the old one is moved
@@ -181,6 +254,43 @@ mod tests {
         let left: Vec<_> = std::fs::read_dir(target.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left, ["gitem"], "nothing staged or set aside is left behind");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_menu_entry_starts_the_installed_program() {
+        let dir = scratch("menu");
+        let from = workspace().join("packaging").join("linux");
+        // Twice, as a second install replaces what the first one left.
+        for program in ["/old/gitem", "/home/me/.local/bin/gitem"] {
+            let entry = add_to_menu(&from, &dir, Path::new(program)).unwrap();
+            assert_eq!(entry, dir.join("applications").join("gitem.desktop"));
+            let text = std::fs::read_to_string(&entry).unwrap();
+            assert!(text.lines().any(|l| l == format!("Exec=\"{program}\" %F")), "{text}");
+            assert!(text.lines().any(|l| l == "Icon=gitem"), "{text}");
+        }
+        let icon = dir.join("icons/hicolor/256x256/apps/gitem.png");
+        assert_eq!(std::fs::read(icon).unwrap(), std::fs::read(from.join("gitem.png")).unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_menu_entry_escapes_the_path() {
+        let entry = |p: &str| desktop_entry("Exec=gitem %F", Path::new(p));
+        assert_eq!(entry("/my apps/100%/gitem").unwrap(), "Exec=\"/my apps/100%%/gitem\" %F\n");
+        assert_eq!(entry(r"/a$b\c/gitem").unwrap(), "Exec=\"/a\\\\$b\\\\\\\\c/gitem\" %F\n");
+        assert!(entry("/a\nb/gitem").is_err());
+        assert!(desktop_entry("Exec=other", Path::new("/gitem")).is_err());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_data_folder_follows_the_xdg_rules() {
+        let home = Some(PathBuf::from("/home/me"));
+        assert_eq!(data_dir(Some("/data".into()), home.clone()), Some(PathBuf::from("/data")));
+        for unset in [None, Some("".into()), Some("relative".into())] {
+            assert_eq!(data_dir(unset, home.clone()), Some(PathBuf::from("/home/me/.local/share")));
+        }
+        assert_eq!(data_dir(None, None), None);
     }
 
     #[test]
