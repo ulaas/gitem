@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0 (2026-12-27)
 
 - **Folders**: add a folder that holds repositories and see them all on one page, with none of them open. Each row has the branch, its upstream, commits to push and pull, how many branches there are, and what's changed. Fetch, pull, push or publish from the row; its menu checks out or makes a branch, stashes, and opens a terminal. **Fetch all**, **Pull all** (fast-forward only) and **Push all** go through those shown. It's on the rail, in the palette, in the **+** menu and on the start page.
 
