@@ -1291,6 +1291,7 @@ fn without_repo(tab: Tab) -> Option<Tab> {
     match tab {
         Tab::Settings(_) => Some(tab),
         Tab::Credentials(_) => Some(Tab::Credentials(Box::new(crate::views::credentials::CredentialsView::outside_repo()))),
+        Tab::Folders(_) => Some(tab),
         Tab::Launchpad(_) => Some(Tab::Launchpad(Box::new(crate::views::launchpad::LaunchpadView::everything_only()))),
         _ => None,
     }
@@ -2794,6 +2795,10 @@ impl GitemApp {
             out.push(Action::Form(forms::scan_form()));
             ui.close();
         }
+        if ui.button("Repository folders").on_hover_text("Every repository in a folder on one page").clicked() {
+            out.push(Action::OpenTab(Tab::Folders(Box::default())));
+            ui.close();
+        }
         if self.settings.repository_shortcuts().next().is_some() {
             ui.separator();
             ui.label(RichText::new("Recent").small().color(self.pal.faint));
@@ -2913,6 +2918,9 @@ impl GitemApp {
         ui.painter().rect_filled(line, 0.0, p.border);
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
+            if ui.button("Repository folders").on_hover_text("Every repository in a folder on one page: status, fetch, pull and push").clicked() {
+                out.push(Action::OpenTab(Tab::Folders(Box::default())));
+            }
             if ui.button("Pull requests I'm in").on_hover_text("Across the hosts your recent repositories use. Nothing is asked until you say so.").clicked() {
                 out.push(Action::OpenTab(Tab::Launchpad(Box::default())));
             }
@@ -3321,8 +3329,8 @@ impl GitemApp {
             let mut result = Vec::new();
             let form_repo = self.form_repo.clone();
             dialog_window(f.title.clone(), self.dialogs_settled).anchor(Align2::CENTER_TOP, [0.0, 70.0]).show(ctx, |ui| {
-                if let Some(root) = form_repo.as_ref().filter(|_| several) {
-                    ui.label(RichText::new(format!("In {}", root.display())).small().color(p.warn));
+                if let Some(place) = f.place.clone().or_else(|| form_repo.as_ref().filter(|_| several).map(|r| r.display().to_string())) {
+                    ui.label(RichText::new(format!("In {place}")).small().color(p.warn));
                 }
                 result = f.ui(ui, &p, &mut closed);
             });

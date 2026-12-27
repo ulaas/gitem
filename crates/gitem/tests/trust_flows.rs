@@ -242,6 +242,32 @@ fn a_workspace_on_the_home_page_runs_nothing_and_does_not_fetch_it() {
     assert!(ui.query_by_label_contains("Not fetching").is_some(), "and says why");
 }
 
+/// The Folders page reads whatever is in a folder, unasked, so the same goes for it.
+#[test]
+fn the_folders_page_runs_nothing_and_does_not_write_to_it() {
+    let _t = clean_slate();
+    let h = Hostile::new();
+    let shown = h.parent.join("shown");
+    std::fs::create_dir(&shown).unwrap();
+    q(&shown, &["init", "-q", "-b", "main"]);
+    let s = Settings { repo_folders: vec![h.parent.to_string_lossy().replace('\\', "/")], ..Default::default() };
+    s.save().unwrap();
+    let mut ui = run_app(&[shown]);
+    settled(&mut ui);
+    let ctx = ui.ctx.clone();
+    ui.state_mut().apply_action(&ctx, Action::OpenTab(gitem::views::Tab::Folders(Box::default())));
+    settled(&mut ui);
+    let label = h.root.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(ui.query_by_label_contains(&format!("{label}, ")).is_some(), "the test only means something if it was read");
+    assert_eq!(h.fired(), "");
+    ui.get_by_label(&format!("Fetch {label}")).click();
+    settled(&mut ui);
+    let log = ui.state().repos[0].repo.git.log.lock().unwrap();
+    assert!(!log.iter().any(|e| e.command.contains("fetch")), "it fetched a repository nobody has said anything about");
+    drop(log);
+    assert_eq!(h.fired(), "");
+}
+
 /// Maintenance on open is a write nobody asked for.
 #[test]
 fn automatic_maintenance_waits_for_an_answer() {

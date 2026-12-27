@@ -17,6 +17,7 @@ const TABLE: &[(&str, &str, &str, &str)] = &[
     ("Graph", "Gráfico", "Grafik", "提交图"),
     ("Changes", "Cambios", "Değişiklikler", "更改"),
     ("Launchpad", "Launchpad", "Launchpad", "启动台"),
+    ("Folders", "Carpetas", "Klasörler", "文件夹"),
     ("Search", "Buscar", "Ara", "搜索"),
     ("Worktrees", "Worktrees", "Çalışma ağaçları", "工作树"),
     ("Contributors", "Colaboradores", "Katkıda bulunanlar", "贡献者"),

@@ -65,6 +65,8 @@ pub struct FormDialog {
     pub danger: bool,
     pub on_submit: Submit,
     pub error: Option<String>,
+    /// The repository this is about, where that isn't the one showing. See [`FormDialog::run_in`].
+    pub place: Option<String>,
     /// The values when first shown, to tell whether anything has been typed.
     first_shown: Option<String>,
     /// A file picker that's open, and which field it's for.
@@ -83,7 +85,7 @@ struct Derived {
 
 impl FormDialog {
     pub fn new(title: impl Into<String>, submit: impl Into<String>) -> Self {
-        Self { title: title.into(), fields: Vec::new(), submit: submit.into(), danger: false, on_submit: Box::new(|_| Ok(Vec::new())), error: None, first_shown: None, picking: Default::default(), picking_field: 0, derived: None }
+        Self { title: title.into(), fields: Vec::new(), submit: submit.into(), danger: false, on_submit: Box::new(|_| Ok(Vec::new())), error: None, place: None, first_shown: None, picking: Default::default(), picking_field: 0, derived: None }
     }
 
     fn fingerprint(&self) -> String {
@@ -171,6 +173,24 @@ impl FormDialog {
             }
         }
         d.last = want;
+    }
+    /// Sends what the form would run to `run`, for a repository that needn't be open. As an
+    /// action it would go to whichever repository is showing.
+    pub fn run_in(mut self, place: impl Into<String>, run: impl Fn(gitem_core::ops::GitOp) + Send + 'static) -> Self {
+        self.place = Some(place.into());
+        let mut inner = std::mem::replace(&mut self.on_submit, Box::new(|_| Ok(Vec::new())));
+        self.on_submit = Box::new(move |v| {
+            let mut ops = Vec::new();
+            for a in inner(v)? {
+                match a {
+                    Action::Run(op) => ops.push(op),
+                    _ => return Err("Open the repository to do this.".to_string()),
+                }
+            }
+            ops.into_iter().for_each(&run);
+            Ok(Vec::new())
+        });
+        self
     }
     pub fn danger(mut self) -> Self {
         self.danger = true;

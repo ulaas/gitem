@@ -433,6 +433,15 @@ fn scene_set(out: &Out, theme: ThemeChoice) {
         settle_a_moment(&mut h);
         out.save(&mut h, "scan");
     }
+    if wanted("folders") {
+        let mut h = f.harness(set, vec![]);
+        h.state_mut().settings.repo_folders = vec![folder_of_repos(&f.git, f.root.parent().unwrap())];
+        let ctx = h.ctx.clone();
+        h.state_mut().apply_action(&ctx, gitem::action::Action::OpenTab(Tab::Folders(Box::default())));
+        wait_for(&mut h, "Push 1");
+        settle_a_moment(&mut h);
+        out.save(&mut h, "folders");
+    }
     if wanted("confirm") {
         let mut h = f.harness(set, vec![]);
         // The close dialog's sibling: a danger form opened by name.
@@ -1194,6 +1203,52 @@ fn build_demo(git: &GitExe, root: &Path) -> Demo {
     d.git(0, &["update-ref", "refs/remotes/origin/main", &released]);
     d.git(0, &["branch", "-q", "--set-upstream-to=origin/main", "main"]);
     d
+}
+
+/// A folder with a repository in each state the Folders page tells apart.
+fn folder_of_repos(git: &GitExe, beside: &Path) -> String {
+    let top = beside.join("projects");
+    let shown = top.to_string_lossy().replace('\\', "/");
+    // Made for the theme before this one.
+    if top.exists() {
+        return shown;
+    }
+    std::fs::create_dir_all(top.join("tools")).unwrap();
+    let run = |at: &Path, args: &[&str]| {
+        git.run(Some(at), args).unwrap_or_else(|e| panic!("git {args:?}: {e}"));
+    };
+    let commit = |at: &Path, n: &str| {
+        std::fs::write(at.join("a.txt"), n).unwrap();
+        run(at, &["add", "-A"]);
+        run(at, &["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-m", &format!("Change {n}")]);
+    };
+    run(beside, &["init", "-q", "--bare", "-b", "main", "projects.git"]);
+    for (i, name) in ["api", "tools/lint", "web", "notes"].into_iter().enumerate() {
+        let r = top.join(name);
+        std::fs::create_dir_all(&r).unwrap();
+        run(&r, &["init", "-q", "-b", "main"]);
+        commit(&r, "one");
+        if i < 3 {
+            let url = if name.contains('/') { "../../../projects.git" } else { "../../projects.git" };
+            run(&r, &["remote", "add", "origin", url]);
+            run(&r, &["push", "-q", "-u", "origin", &format!("main:refs/heads/{}", name.replace('/', "-"))]);
+        }
+        match i {
+            0 => commit(&r, "two"),
+            1 => {
+                commit(&r, "two");
+                run(&r, &["push", "-q", "origin", "main:refs/heads/tools-lint"]);
+                run(&r, &["reset", "-q", "--hard", "HEAD~1"]);
+            }
+            2 => {
+                run(&r, &["branch", "feature/login"]);
+                std::fs::write(r.join("a.txt"), "edited").unwrap();
+                std::fs::write(r.join("new.txt"), "new").unwrap();
+            }
+            _ => run(&r, &["switch", "-q", "--detach"]),
+        }
+    }
+    shown
 }
 
 fn site_harness(git: &GitExe, root: &Path, tweak: impl FnOnce(&mut Settings)) -> Harness<'static, GitemApp> {

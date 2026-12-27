@@ -202,6 +202,7 @@ fn all_tabs() -> Vec<Tab> {
         Tab::Search(Box::default()),
         Tab::search("=:first"),
         Tab::compare("main~1", "main"),
+        Tab::Folders(Box::default()),
         Tab::Worktrees(Box::default()),
         Tab::Contributors(Box::default()),
         Tab::Reflog(Box::default()),

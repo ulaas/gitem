@@ -24,6 +24,7 @@ gitem is a desktop Git client written in Rust with [egui](https://github.com/emi
 
 **Repositories**
 - Pin a project on Home or the welcome screen to keep it above recent repositories. Filter by name or path and press Enter to open the first match. Right-click a repository to copy its path or remove it from the list.
+- **Folders** shows every repository in a folder on one page, open or not: branch, upstream, commits to push and pull, branch count and uncommitted changes. Fetch, pull, push, publish, check out, branch or stash from a repository's row, or fetch, pull and push them all. The folder needn't be a repository, and the page works with nothing open.
 
 **History**
 - A commit graph with lanes you can fold, ref badges, search with highlights, favourites, a minimap, columns you can drag, resize and hide, and a work-in-progress row.
@@ -186,6 +187,7 @@ The same words are used throughout, and F1 lists them too.
 | Graph | The history, with its branches drawn as lanes |
 | Details | The panel about the selected commit |
 | Launchpad | Pull requests and issues on the repository's host |
+| Folders | Every repository in a folder on one page, open in gitem or not |
 | Review | Your own notes on a diff. Review with AI adds to them |
 | Compose | Split uncommitted changes into several commits, in the Composer |
 | Recompose | The same for commits you've already made |

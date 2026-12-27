@@ -173,6 +173,9 @@ pub struct Settings {
     pub pinned_repos: Vec<String>,
     pub open_repos: Vec<String>,
     pub workspaces: Vec<Workspace>,
+    /// Folders whose repositories the Folders view shows. They needn't be repositories themselves.
+    #[serde(default)]
+    pub repo_folders: Vec<String>,
     pub autolinks: Vec<Autolink>,
     pub custom_hosts: Vec<CustomHost>,
     /// A PEM file of authorities to trust for hosting and AI requests, in place of the system's.
@@ -319,6 +322,7 @@ impl Settings {
             pinned_repos: c.pinned_repos,
             open_repos: c.open_repos,
             workspaces: c.workspaces,
+            repo_folders: c.repo_folders,
             favorite_branches: c.favorite_branches,
             pinned_prs: c.pinned_prs,
             snoozed_prs: c.snoozed_prs,
@@ -369,6 +373,7 @@ impl Default for Settings {
             pinned_repos: Vec::new(),
             open_repos: Vec::new(),
             workspaces: Vec::new(),
+            repo_folders: Vec::new(),
             autolinks: Vec::new(),
             custom_hosts: Vec::new(),
             ca_file: String::new(),
@@ -508,6 +513,7 @@ impl Settings {
         new.pinned_repos = std::mem::take(&mut self.pinned_repos);
         new.recent_repos = std::mem::take(&mut self.recent_repos);
         new.open_repos = std::mem::take(&mut self.open_repos);
+        new.repo_folders = std::mem::take(&mut self.repo_folders);
         new.session_tabs = std::mem::take(&mut self.session_tabs);
         new.session_layouts = std::mem::take(&mut self.session_layouts);
         new.editor_recent = std::mem::take(&mut self.editor_recent);

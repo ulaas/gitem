@@ -23,6 +23,7 @@ pub mod lfs;
 pub mod merge;
 pub mod model;
 pub mod ops;
+pub mod overview;
 pub mod parse;
 pub mod patches;
 pub mod rebase;

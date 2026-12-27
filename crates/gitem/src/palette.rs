@@ -38,6 +38,7 @@ fn meta(category: &str, label: &str) -> (&'static str, &'static str, Option<&'st
         "Graph" => (icon::GIT_FORK, "All branches and their history", Some("Ctrl+Shift+H")),
         "Changes" => (icon::GIT_DIFF, "Stage and commit", Some("Ctrl+Shift+G")),
         "Launchpad" => (icon::ROCKET_LAUNCH, "Pull requests and issues", None),
+        "Folders" => (icon::FOLDERS, "Every repository in a folder: status, fetch, pull and push", None),
         "Search Commits" => (icon::MAGNIFYING_GLASS, "By message, author, file, or change", None),
         "Compare Refs" => (icon::ARROWS_LEFT_RIGHT, "What differs between two branches or tags", None),
         "Worktrees" => (icon::TREE_STRUCTURE, "Work on several branches at once", None),
@@ -147,6 +148,7 @@ pub fn commands() -> Vec<Item> {
     view!("Graph", Tab::graph());
     view!("Changes", Tab::changes());
     view!("Launchpad", Tab::Launchpad(Box::default()));
+    view!("Folders", Tab::Folders(Box::default()));
     view!("Search Commits", Tab::Search(Box::default()));
     view!("Compare Refs", Tab::Search(Box::new(crate::views::search::SearchView::compare("", ""))));
     view!("Worktrees", Tab::Worktrees(Box::default()));
@@ -452,7 +454,7 @@ fn branch_model_commands() -> Vec<Item> {
 }
 
 /// Commands that need no repository. Each of these does with none just what it does with one.
-const WORKS_WITHOUT_REPO: [&str; 8] = ["Open Folder…", "Clone Repository…", "Initialize Repository…", "Scan for Repositories…", "Settings", "Credentials", "Change Theme…", "About gitem"];
+const WORKS_WITHOUT_REPO: [&str; 9] = ["Folders", "Open Folder…", "Clone Repository…", "Initialize Repository…", "Scan for Repositories…", "Settings", "Credentials", "Change Theme…", "About gitem"];
 
 /// What the palette offers with no repository open: only what works there, and nothing that
 /// reads one. Without git, only what's about the app.
@@ -460,7 +462,7 @@ pub fn commands_without_repo<'a>(has_git: bool, recent_repos: impl IntoIterator<
     let mut v: Vec<Item> = commands().into_iter().filter(|i| WORKS_WITHOUT_REPO.contains(&i.label.as_str())).collect();
     v.push(item("View", "Pull Requests I'm In", |cx| cx.open(Tab::Launchpad(Box::default()))));
     if !has_git {
-        v.retain(|i| i.category != "Git" && i.label != "Open Folder…");
+        v.retain(|i| i.category != "Git" && i.label != "Open Folder…" && i.label != "Folders");
         return v;
     }
     for path in recent_repos.into_iter() {
@@ -1194,7 +1196,7 @@ mod tests {
     fn with_no_repository_only_what_works_there_is_offered() {
         let labels = |has_git: bool, recent: &[String]| commands_without_repo(has_git, recent).into_iter().map(|i| i.label).collect::<Vec<_>>();
         let all = labels(true, &["C:/work/alpha/".to_string(), "/srv/beta".to_string()]);
-        for want in ["Open Folder…", "Clone Repository…", "Scan for Repositories…", "Settings", "Pull Requests I'm In", "alpha", "beta"] {
+        for want in ["Open Folder…", "Folders", "Clone Repository…", "Scan for Repositories…", "Settings", "Pull Requests I'm In", "alpha", "beta"] {
             assert!(all.iter().any(|l| l == want), "{want} in {all:?}");
         }
         for not in ["Graph", "Changes", "Fetch…", "Stage All", "Delete a Branch…", "Refresh", "Open Terminal Here"] {
@@ -1207,7 +1209,7 @@ mod tests {
         }
         let gitless = labels(false, &["C:/work/alpha".to_string()]);
         assert!(gitless.iter().any(|l| l == "Settings"));
-        for not in ["Clone Repository…", "Open Folder…", "alpha"] {
+        for not in ["Clone Repository…", "Open Folder…", "Folders", "alpha"] {
             assert!(!gitless.iter().any(|l| l == not), "{not}");
         }
     }

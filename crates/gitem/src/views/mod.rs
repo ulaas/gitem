@@ -16,6 +16,7 @@ pub mod editorview;
 pub mod fileview;
 pub mod filetree;
 pub mod find;
+pub mod folders;
 pub mod graph;
 pub mod graphcols;
 pub mod health;
@@ -88,6 +89,7 @@ tabs! {
     Agents(agents::AgentsView),
     Review(review::ReviewView),
     StashHunks(stashhunks::StashHunksView),
+    Folders(folders::FoldersView),
 }
 
 impl Tab {
@@ -113,7 +115,7 @@ impl Tab {
     /// Whether a commit picked elsewhere has anything to do with this view. The Details panel
     /// only takes room beside those that do.
     pub fn shows_commits(&self) -> bool {
-        !matches!(self, Tab::Home(_) | Tab::Changes(_) | Tab::Editor(_) | Tab::Settings(_) | Tab::Config(_) | Tab::Credentials(_) | Tab::Console(_) | Tab::Tools(_) | Tab::Health(_) | Tab::Worktrees(_) | Tab::Agents(_) | Tab::Launchpad(_) | Tab::Patches(_) | Tab::Treemap(_) | Tab::Composer(_) | Tab::Prune(_) | Tab::PullRequest(_) | Tab::Grep(_) | Tab::StashHunks(_))
+        !matches!(self, Tab::Home(_) | Tab::Changes(_) | Tab::Editor(_) | Tab::Settings(_) | Tab::Config(_) | Tab::Credentials(_) | Tab::Console(_) | Tab::Tools(_) | Tab::Health(_) | Tab::Worktrees(_) | Tab::Agents(_) | Tab::Launchpad(_) | Tab::Patches(_) | Tab::Treemap(_) | Tab::Composer(_) | Tab::Prune(_) | Tab::PullRequest(_) | Tab::Grep(_) | Tab::StashHunks(_) | Tab::Folders(_))
     }
 
     pub fn unsaved(&self) -> Option<String> {
@@ -156,6 +158,7 @@ impl Tab {
             Tab::Review(_) => "review".into(),
             Tab::Prune(_) => "prune".into(),
             Tab::Grep(_) => "grep".into(),
+            Tab::Folders(_) => "folders".into(),
             Tab::File(v) if v.rev.is_none() => format!("file:{}", v.path),
             Tab::Editor(v) => format!("edit:{}", v.path),
             _ => return None,
@@ -186,6 +189,7 @@ impl Tab {
             "review" => Tab::Review(Box::default()),
             "prune" => Tab::Prune(Box::default()),
             "grep" => Tab::Grep(Box::default()),
+            "folders" => Tab::Folders(Box::default()),
             other => {
                 if let Some(q) = other.strip_prefix("search:") {
                     return Some(Tab::Search(Box::new(search::SearchView::restored_search(q))));

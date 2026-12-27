@@ -65,6 +65,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Graph", "The history, with its branches drawn as lanes"),
     ("Details", "The panel about the selected commit"),
     ("Launchpad", "Pull requests and issues on the repository's host"),
+    ("Folders", "Every repository in a folder on one page, open in gitem or not"),
     ("Review", "Your own notes on a diff. Review with AI adds to them"),
     ("Compose", "Split uncommitted changes into several commits, in the Composer"),
     ("Recompose", "The same for commits you've already made"),
