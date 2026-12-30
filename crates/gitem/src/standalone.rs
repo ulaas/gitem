@@ -321,6 +321,8 @@ pub fn run(mode: Mode, title: &str, size: [f32; 2]) -> i32 {
     let result = eframe::run_native(title, options, Box::new(move |_cc| {
         #[cfg(target_os = "macos")]
         crate::macos::quit_through_close(_cc);
+        #[cfg(windows)]
+        crate::taskbar::keep_from_winit(_cc);
         Ok(Box::new(HelperApp::new(mode)))
     }));
     forget_shot_storage(storage.as_deref(), is_shot);

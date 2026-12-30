@@ -23,6 +23,8 @@ pub mod standalone;
 pub mod svg;
 pub mod syntax;
 pub mod task;
+#[cfg(windows)]
+pub mod taskbar;
 pub mod theme;
 pub mod update_view;
 pub mod views;

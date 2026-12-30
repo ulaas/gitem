@@ -61,3 +61,7 @@ gitem-testenv = { path = "../gitem-testenv" }
 sha2 = "0.11.3"
 tempfile = "3.27.0"
 ttf-parser = "0.25.1"
+
+# A real window of the version eframe uses, for the test in `taskbar.rs`.
+[target.'cfg(windows)'.dev-dependencies]
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
